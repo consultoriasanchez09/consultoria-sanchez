@@ -8,7 +8,7 @@
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1",
     "desktop": "node scripts/minify-license.js && electron .",
-    "dist:win": "node scripts/minify-license.js && electron-builder --win nsis --x64"
+    "dist:win": "node scripts/minify-license.js && node scripts/stage-prod-modules.js && electron-builder --win nsis --x64"
   },
   "engines": {
     "node": "22.x"
@@ -25,6 +25,7 @@
     "productName": "Sistema Contable – Consultoría Sánchez",
     "asar": true,
     "compression": "maximum",
+    "beforeBuild": "./scripts/before-build.js",
     "directories": { "output": "dist" },
     "files": [
       "server.js",
@@ -35,7 +36,8 @@
       "build/icon.png",
       "build/icon.ico",
       "package.json",
-      "!src/license.js"
+      "!src/license.js",
+      { "from": ".pack-modules/node_modules", "to": "node_modules", "filter": ["**/*"] }
     ],
     "win": {
       "target": ["nsis"],
