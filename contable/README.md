@@ -4,6 +4,22 @@ Prototipo web multiempresa para la consultora. Cada empresa cliente tiene sus pr
 
 No incluye los módulos de Tesorería ni Transporte. La facturación electrónica del SRI (firma XAdES y envío) queda solo como pantalla preparada para una fase 2: este prototipo no firma ni transmite comprobantes.
 
+## Programa de escritorio (Windows)
+
+La misma carpeta sirve para la web y para el programa de Windows. El instalador abre una ventana propia, guarda la base SQLite en `%AppData%\SistemaContableConsultoriaSanchez` y no necesita internet.
+
+La primera vez pide un código de equipo y una clave firmada. Esa clave solo sirve en esa computadora, puede vencer y limita cuántas empresas se pueden crear. La clave privada no va dentro del instalador: queda en un archivo aparte, `license_private_key.pem`, que solo debe tener la consultora.
+
+Para generar una clave, en una computadora con Node.js 18 o superior:
+
+```bash
+node tools/generar-licencia.js --privada license_private_key.pem --equipo ABCD-EFGH-IJKL-MNOP --cliente "Nombre del cliente" --empresas 5 --dias 365
+```
+
+Para probar el programa sin esa clave, en la primera pantalla use **Prueba de 30 días**. Permite 3 empresas (las dos de demostración cuentan) y queda atada a ese equipo. Borrar la carpeta de AppData la reinicia; por eso es solo una prueba, no la licencia de un cliente.
+
+Al instalar, Windows SmartScreen puede avisar porque el instalador todavía no tiene firma de código de Microsoft. Elija "Más información" y luego "Ejecutar de todas formas".
+
 ## Requisitos
 
 - Node.js 22

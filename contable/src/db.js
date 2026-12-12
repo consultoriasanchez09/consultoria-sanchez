@@ -29,7 +29,8 @@ async function initDb() {
   if (api) return api;
   const url = process.env.DATABASE_URL || '';
   const usePg = process.env.NODE_ENV !== 'test' && isPostgresUrl(url);
-  if (process.env.NODE_ENV === 'production' && !usePg) {
+  const desktop = process.env.CONTABLE_DESKTOP === '1';
+  if (process.env.NODE_ENV === 'production' && !usePg && !desktop) {
     throw new Error('En producción defina DATABASE_URL con PostgreSQL. El disco de Render es efímero y no conserva SQLite.');
   }
 
@@ -147,7 +148,15 @@ async function initDb() {
     sqlite.close();
     api = null;
   }
-  api = { dialect: 'sqlite', all, get, run, tx, close, exec: async (sql) => { sqlite.exec(sql); } };
+  function checkpoint() {
+    if (sqlitePath === ':memory:') return;
+    sqlite.exec('PRAGMA wal_checkpoint(FULL)');
+  }
+  api = {
+    dialect: 'sqlite', all, get, run, tx, close, checkpoint,
+    file: sqlitePath,
+    exec: async (sql) => { sqlite.exec(sql); },
+  };
   return api;
 }
 

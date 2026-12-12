@@ -13,6 +13,7 @@ const { backupCompany, restoreCompany } = require('./backup');
 const { importPurchaseSheet } = require('./importing');
 const { sendTable, purchaseTemplateBuffer } = require('./exporters');
 const reports = require('./reports');
+const { assertCupoEmpresas } = require('./cupo');
 
 const attempts = new Map();
 
@@ -109,6 +110,7 @@ function buildRouter() {
 
   router.get('/companies', guard({ company: false }), wrap(async (req, res) => res.json({ items: await companiesFor(req.session.user) })));
   router.post('/companies', guard({ company: false, write: true, roles: ['admin'] }), wrap(async (req, res) => {
+    await assertCupoEmpresas();
     const id = await provisionCompany(req.body, uid(req));
     req.session.companyId = id;
     res.status(201).json(await getDb().get('SELECT * FROM companies WHERE id = ?', [id]));

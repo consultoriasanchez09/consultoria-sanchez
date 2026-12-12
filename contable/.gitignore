@@ -4,3 +4,6 @@ data/*.db-*
 data/*.db-journal
 .env
 *.log
+dist/
+*.private.pem
+license-private.pem
