@@ -1,0 +1,65 @@
+{
+  "name": "consultoria-sanchez-contable",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Prototipo de sistema contable multiempresa para Consultoría Sánchez (Ecuador).",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1",
+    "desktop": "node scripts/minify-license.js && electron .",
+    "dist:win": "node scripts/minify-license.js && node scripts/stage-prod-modules.js && electron-builder --win nsis --x64"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "35.7.5",
+    "electron-builder": "^25.1.8",
+    "png-to-ico": "^2.1.8",
+    "terser": "^5.36.0"
+  },
+  "build": {
+    "appId": "ec.consultoriasanchez.contable",
+    "productName": "Sistema Contable – Consultoría Sánchez",
+    "asar": true,
+    "compression": "maximum",
+    "beforeBuild": "./scripts/before-build.js",
+    "directories": { "output": "dist" },
+    "files": [
+      "server.js",
+      "src/**/*",
+      "desktop/**/*",
+      "public/**/*",
+      "docs/plan_cuentas_origen.tsv",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json",
+      "!src/license.js",
+      { "from": ".pack-modules/node_modules", "to": "node_modules", "filter": ["**/*"] }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "icon": "build/icon.ico",
+      "artifactName": "SistemaContable-ConsultoriaSanchez-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sistema Contable – Consultoría Sánchez",
+      "uninstallDisplayName": "Sistema Contable – Consultoría Sánchez"
+    }
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "pdfkit": "^0.15.2",
+    "pg": "^8.16.0"
+  }
+}
