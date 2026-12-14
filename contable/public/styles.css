@@ -144,6 +144,7 @@ table.data tfoot td { font-weight: 800; color: var(--navy); border-top: 2px soli
 .balance h3 { margin-top: 0; }
 .ok-line { background: #e7f6ee; color: var(--ok); border-radius: 12px; padding: 10px 12px; font-weight: 750; }
 .bad-line { background: #fde8e8; color: var(--bad); border-radius: 12px; padding: 10px 12px; font-weight: 750; }
+[data-form-error] { margin: 0 0 12px; }
 #modal { border: 0; border-radius: 18px; padding: 18px; width: min(720px, 94vw); box-shadow: var(--shadow); }
 #modal::backdrop { background: #0e2a4788; }
 #toast { position: fixed; bottom: 18px; right: 18px; background: var(--navy); color: white; padding: 12px 14px; border-radius: 12px; max-width: 360px; z-index: 20; }

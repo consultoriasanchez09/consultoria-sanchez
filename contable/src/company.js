@@ -156,7 +156,21 @@ function partyPayload(companyId, fields, current = {}) {
   };
 }
 
+function duplicateError(err, message) {
+  const text = String(err && err.message || '');
+  if (/UNIQUE constraint failed|duplicate key value/i.test(text)) throw new AppError(message);
+  throw err;
+}
+
 async function saveParty(companyId, fields, id) {
+  try {
+    return await savePartyInner(companyId, fields, id);
+  } catch (err) {
+    duplicateError(err, 'Ya existe un registro con esa identificación en esta empresa.');
+  }
+}
+
+async function savePartyInner(companyId, fields, id) {
   return db().tx(async () => {
     const current = id ? await db().get('SELECT * FROM parties WHERE id = ? AND company_id = ?', [id, companyId]) : null;
     if (id && !current) throw new AppError('Registro no encontrado.', 404);
@@ -202,17 +216,21 @@ async function saveProduct(companyId, fields, id) {
     price_cents: price,
     active: fields.active == null ? 1 : (fields.active ? 1 : 0),
   };
-  if (id) {
-    const current = await db().get('SELECT * FROM products WHERE id = ? AND company_id = ?', [id, companyId]);
-    if (!current) throw new AppError('Producto no encontrado.', 404);
-    await db().run(
-      `UPDATE products SET code=?, name=?, kind=?, unit=?, inventoriable=?, iva_rate=?, ice_rate=?, price_cents=?, active=? WHERE id=? AND company_id=?`,
-      [payload.code, payload.name, payload.kind, payload.unit, payload.inventoriable, payload.iva_rate, payload.ice_rate, payload.price_cents, payload.active, id, companyId]
-    );
-    return db().get('SELECT * FROM products WHERE id = ?', [id]);
+  try {
+    if (id) {
+      const current = await db().get('SELECT * FROM products WHERE id = ? AND company_id = ?', [id, companyId]);
+      if (!current) throw new AppError('Producto no encontrado.', 404);
+      await db().run(
+        `UPDATE products SET code=?, name=?, kind=?, unit=?, inventoriable=?, iva_rate=?, ice_rate=?, price_cents=?, active=? WHERE id=? AND company_id=?`,
+        [payload.code, payload.name, payload.kind, payload.unit, payload.inventoriable, payload.iva_rate, payload.ice_rate, payload.price_cents, payload.active, id, companyId]
+      );
+      return db().get('SELECT * FROM products WHERE id = ?', [id]);
+    }
+    const row = await insert('products', { company_id: companyId, ...payload, stock_qty: 0, stock_value_cents: 0, avg_cost_cents: 0 });
+    return db().get('SELECT * FROM products WHERE id = ?', [row.lastId]);
+  } catch (err) {
+    duplicateError(err, 'Ya existe un producto con ese código en esta empresa.');
   }
-  const row = await insert('products', { company_id: companyId, ...payload, stock_qty: 0, stock_value_cents: 0, avg_cost_cents: 0 });
-  return db().get('SELECT * FROM products WHERE id = ?', [row.lastId]);
 }
 
 async function setInitialStock({ companyId, productId, qty, valueCents, date, note }) {
@@ -261,18 +279,22 @@ async function saveAccount(companyId, fields, id) {
     if (!row) throw new AppError(`No existe la cuenta padre ${parent}.`);
     parentId = row.id;
   }
-  if (id) {
-    await db().run(
-      'UPDATE accounts SET name = ?, type = ?, nature = ?, is_movement = ?, active = ? WHERE id = ? AND company_id = ?',
-      [name, type, nature, fields.isMovement || fields.is_movement ? 1 : 0, fields.active == null ? 1 : (fields.active ? 1 : 0), id, companyId]
-    );
-    return db().get('SELECT * FROM accounts WHERE id = ?', [id]);
+  try {
+    if (id) {
+      await db().run(
+        'UPDATE accounts SET name = ?, type = ?, nature = ?, is_movement = ?, active = ? WHERE id = ? AND company_id = ?',
+        [name, type, nature, fields.isMovement || fields.is_movement ? 1 : 0, fields.active == null ? 1 : (fields.active ? 1 : 0), id, companyId]
+      );
+      return db().get('SELECT * FROM accounts WHERE id = ?', [id]);
+    }
+    const row = await insert('accounts', {
+      company_id: companyId, parent_id: parentId, code, name, type, nature,
+      is_movement: fields.isMovement || fields.is_movement ? 1 : 0, active: 1,
+    });
+    return db().get('SELECT * FROM accounts WHERE id = ?', [row.lastId]);
+  } catch (err) {
+    duplicateError(err, 'Ya existe una cuenta con ese código en esta empresa.');
   }
-  const row = await insert('accounts', {
-    company_id: companyId, parent_id: parentId, code, name, type, nature,
-    is_movement: fields.isMovement || fields.is_movement ? 1 : 0, active: 1,
-  });
-  return db().get('SELECT * FROM accounts WHERE id = ?', [row.lastId]);
 }
 
 async function createUser({ username, password, name, role, companyIds }) {

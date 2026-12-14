@@ -53,7 +53,18 @@ function toast(message) {
   el.hidden = false;
   el.textContent = message;
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => { el.hidden = true; }, 4200);
+  toast._t = setTimeout(() => { el.hidden = true; }, 5200);
+}
+function formError(form, message) {
+  let box = form.querySelector('[data-form-error]');
+  if (!box) {
+    box = document.createElement('p');
+    box.dataset.formError = '1';
+    box.className = 'bad-line';
+    form.prepend(box);
+  }
+  box.hidden = false;
+  box.textContent = message;
 }
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -202,7 +213,7 @@ async function renderParties(view, key) {
 
 function partyForm(kind, p = {}) {
   const ids = state.catalogs.idTypes.filter((t) => kind === 'CLIENTE' || t.id !== 'CONSUMIDOR_FINAL');
-  return `<form id="modal-form"><h3>${p.id ? 'Editar' : 'Nuevo'} ${esc(kind.toLowerCase())}</h3><div class="form-grid">
+  return `<form id="modal-form" method="dialog"><h3>${p.id ? 'Editar' : 'Nuevo'} ${esc(kind.toLowerCase())}</h3><div class="form-grid">
     <label>Tipo<select name="idType">${opt(ids, p.id_type || 'RUC')}</select></label>
     <label>Identificación<input name="identification" value="${esc(p.identification || '')}" required></label>
     <label class="wide">Nombre / razón social<input name="name" value="${esc(p.name || '')}" required></label>
@@ -216,7 +227,7 @@ function partyForm(kind, p = {}) {
     <label class="check"><input type="checkbox" name="relatedParty" ${p.related_party ? 'checked' : ''}> Parte relacionada</label>
     <label class="check"><input type="checkbox" name="blocked" ${p.blocked ? 'checked' : ''}> Bloqueado</label>
     <label class="check"><input type="checkbox" name="active" ${p.active !== 0 ? 'checked' : ''}> Activo</label>
-    <input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${p.id || ''}">
+    <input type="hidden" name="kind" value="${kind}"><input type="hidden" name="recordId" value="${p.id || ''}">
   </div><div class="toolbar"><button class="btn" type="submit">Grabar</button><button class="btn-sec" type="button" data-act="close-modal">Cerrar</button></div></form>`;
 }
 
@@ -229,7 +240,7 @@ async function renderProducts(view) {
 }
 
 function productForm(p = {}) {
-  return `<form id="modal-form"><h3>${p.id ? 'Editar' : 'Nuevo'} producto o servicio</h3><div class="form-grid">
+  return `<form id="modal-form" method="dialog"><h3>${p.id ? 'Editar' : 'Nuevo'} producto o servicio</h3><div class="form-grid">
     <label>Código<input name="code" value="${esc(p.code || '')}" required></label>
     <label class="wide">Nombre<input name="name" value="${esc(p.name || '')}" required></label>
     <label>Tipo<select name="kind"><option value="BIEN" ${p.kind !== 'SERVICIO' ? 'selected' : ''}>Bien</option><option value="SERVICIO" ${p.kind === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select></label>
@@ -239,7 +250,7 @@ function productForm(p = {}) {
     <label>Precio<input name="price" value="${p.price_cents ? (p.price_cents / 100).toFixed(2) : ''}" required></label>
     <label class="check"><input type="checkbox" name="inventoriable" ${p.inventoriable ? 'checked' : ''}> Inventariable</label>
     <label class="check"><input type="checkbox" name="active" ${p.active !== 0 ? 'checked' : ''}> Activo</label>
-    <input type="hidden" name="id" value="${p.id || ''}">
+    <input type="hidden" name="recordId" value="${p.id || ''}">
   </div><div class="toolbar"><button class="btn" type="submit">Grabar</button><button class="btn-sec" type="button" data-act="close-modal">Cerrar</button></div></form>`;
 }
 
@@ -667,7 +678,7 @@ document.body.addEventListener('click', async (e) => {
     if (act === 'menu') document.getElementById('sidebar').classList.toggle('open');
     if (act === 'logout') { await api('/api/logout', { method: 'POST' }); location.reload(); }
     if (act === 'close-modal') document.getElementById('modal').close();
-    if (act === 'new-company') openModal(`<form id="modal-form"><h3>Nueva empresa</h3>${companyFields({ obligado: 1, regimen: 'GENERAL', establecimiento: '001', punto_emision: '001' })}<button class="btn" type="submit">Crear y precargar plan de cuentas</button></form>`);
+    if (act === 'new-company') openModal(`<form id="modal-form" method="dialog"><h3>Nueva empresa</h3>${companyFields({ obligado: 1, regimen: 'GENERAL', establecimiento: '001', punto_emision: '001' })}<button class="btn" type="submit">Crear y precargar plan de cuentas</button></form>`);
     if (act === 'party') {
       const current = state.partyCache?.find((p) => p.id === Number(btn.dataset.id)) || {};
       openModal(partyForm(btn.dataset.kind || current.kind, current));
@@ -895,7 +906,7 @@ document.body.addEventListener('click', async (e) => {
       toast('Empresa restaurada.');
       go();
     }
-    if (act === 'new-account') openModal(`<form id="modal-form"><h3>Nueva cuenta</h3><label>Código<input name="code" placeholder="1.1.01.03" required></label><label>Nombre<input name="name" required></label><label>Tipo<select name="type"><option>ACTIVO</option><option>PASIVO</option><option>PATRIMONIO</option><option>INGRESO</option><option>COSTO</option><option>GASTO</option></select></label><label>Naturaleza<select name="nature"><option>DEUDORA</option><option>ACREEDORA</option></select></label><label class="check"><input type="checkbox" name="isMovement" checked> De movimiento</label><button class="btn" type="submit">Grabar</button></form>`);
+    if (act === 'new-account') openModal(`<form id="modal-form" method="dialog"><h3>Nueva cuenta</h3><label>Código<input name="code" placeholder="1.1.1.01.99" required></label><label>Nombre<input name="name" required></label><label>Tipo<select name="type"><option>ACTIVO</option><option>PASIVO</option><option>PATRIMONIO</option><option>INGRESO</option><option>COSTO</option><option>GASTO</option></select></label><label>Naturaleza<select name="nature"><option>DEUDORA</option><option>ACREEDORA</option></select></label><label class="check"><input type="checkbox" name="isMovement" checked> De movimiento</label><button class="btn" type="submit">Grabar</button></form>`);
   } catch (err) { toast(err.message); }
 });
 
@@ -935,12 +946,13 @@ document.body.addEventListener('change', async (e) => {
 
 document.body.addEventListener('submit', async (e) => {
   const form = e.target;
-  if (form.id !== 'modal-form') return;
+  if (!form || form.getAttribute('id') !== 'modal-form') return;
   e.preventDefault();
   try {
     const data = readForm(form);
+    const recordId = data.recordId;
     if (['CLIENTE', 'PROVEEDOR', 'BENEFICIARIO', 'EMPLEADO'].includes(data.kind)) {
-      if (data.id) await api('/api/parties/' + data.id, { method: 'PUT', body: data });
+      if (recordId) await api('/api/parties/' + recordId, { method: 'PUT', body: data });
       else await api('/api/parties', { method: 'POST', body: data });
     } else if (data.ruc) {
       await api('/api/companies', { method: 'POST', body: data });
@@ -948,15 +960,21 @@ document.body.addEventListener('submit', async (e) => {
       state.companies = me.companies;
       state.company = me.company;
     } else if (data.code && data.ivaRate != null && data.price != null) {
-      if (data.id) await api('/api/products/' + data.id, { method: 'PUT', body: data });
+      if (recordId) await api('/api/products/' + recordId, { method: 'PUT', body: data });
       else await api('/api/products', { method: 'POST', body: data });
     } else if (data.type && data.nature) {
-      await api('/api/accounts', { method: 'POST', body: data });
+      if (recordId) await api('/api/accounts/' + recordId, { method: 'PUT', body: data });
+      else await api('/api/accounts', { method: 'POST', body: data });
+    } else {
+      throw new Error('No se reconoció el formulario. No se guardó nada.');
     }
     document.getElementById('modal').close();
     toast('Registro grabado.');
-    go();
-  } catch (err) { toast(err.message); }
+    await go();
+  } catch (err) {
+    formError(form, err.message || 'No se pudo guardar.');
+    toast(err.message || 'No se pudo guardar.');
+  }
 });
 
 document.getElementById('login-form').addEventListener('submit', async (e) => {

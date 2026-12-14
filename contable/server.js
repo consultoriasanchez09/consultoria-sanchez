@@ -46,7 +46,7 @@ async function main(options = {}) {
     const message = err.status ? err.message : (process.env.NODE_ENV === 'production' ? 'Error interno del servidor.' : err.message);
     res.status(status).json({ error: message });
   });
-  const requested = options.port || process.env.PORT || (desktop ? 0 : 3001);
+  const requested = options.port != null ? options.port : (process.env.PORT || (desktop ? 0 : 3001));
   const server = await new Promise((resolve) => {
     const listening = desktop
       ? app.listen(requested, '127.0.0.1', () => resolve(listening))
