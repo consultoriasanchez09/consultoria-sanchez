@@ -72,6 +72,11 @@ async function igualdadAdmin(root) {
     });
   }
 
+  function workerLink(w) {
+    const url = location.origin + '/igualdad/' + w.token;
+    return `<a class="person-link" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}"><span class="person-host">${esc(location.origin)}/igualdad/</span><wbr><span class="person-token">${esc(w.token)}</span></a>`;
+  }
+
   function dashboard() {
     const k = data.kpi;
     return `<div class="kpis">
@@ -85,7 +90,7 @@ async function igualdadAdmin(root) {
     <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/solucionario" target="_blank">Solucionario HTML</a>
     <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/solucionario.pdf">Solucionario PDF</a></p>
     <h3>Documentos de la empresa</h3>
-    <p class="small">Afiches, política, acta, encuesta, instructivo y reporte, con la razón social, el RUC, el representante legal, la dirección, la ciudad, la actividad y el personal de esta empresa.</p>
+    <p class="small">Afiches, política, acta, encuesta, instructivo y reporte, con la razón social, el RUC, el representante legal, la dirección, la ciudad, la actividad y el personal de esta empresa. El manual del curso y el kit de sensibilización se entregan en este mismo kit y no salen en el enlace del trabajador.</p>
     <p>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/afiche-valor">Afiche · Igual valor</a>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/afiche-denuncia">Afiche · Canal de denuncia</a>
@@ -95,10 +100,12 @@ async function igualdadAdmin(root) {
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/encuesta">Encuesta de clima</a>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/instructivo">Instructivo Art. 4</a>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/reporte">Reporte Excel</a>
+      <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/manual-curso">Manual del curso (PDF)</a>
+      <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/kit-sut">Kit SUT (PDF)</a>
       <a class="btn btn-sm btn-aula" href="/api/admin/igualdad/companies/${companyId}/documentos.zip">Descargar todo (ZIP)</a>
     </p>
     <h3>Trabajadores</h3><div class="table-wrap"><table class="t"><tr><th>Trabajador</th><th>Cargo</th><th>Lecturas (h)</th><th>Tareas (h)</th><th>Evaluaciones (h)</th><th>Total (h)</th><th>Avance</th><th></th></tr>
-    ${data.workers.map(w => `<tr><td>${esc(w.nombre)}${w.directivo ? ' <span class="pill">Directivo</span>' : ''}<br><span class="small">${esc(w.cedula)}</span>${w.certificado ? `<br><span class="small">Cert. ${esc(w.certificado)} · Período ${esc(w.periodo || '')}</span><form data-cert="${w.id}"><input type="date" name="fechaAprobacion" value="${esc(w.fechaAprobacion || '')}" title="Fecha de aprobación"><input type="date" name="fechaEmision" value="${esc(w.fechaEmision || '')}" title="Fecha de emisión"><button class="btn btn-sm btn-sec">Fechas</button></form>` : ''}</td><td>${esc(w.cargo)}</td><td>${w.lecturas}</td><td>${w.tareas}</td><td>${w.evaluaciones}</td><td><b>${w.total}</b></td><td style="min-width:110px"><div class="bar"><i style="width:${w.avance}%"></i></div><span class="small">${w.avance} %</span></td><td><button class="btn btn-sm btn-sec" data-copy="${w.token}">Copiar link</button> <button class="btn btn-sm danger" data-delw="${w.id}">Eliminar</button></td></tr>`).join('') || '<tr><td colspan="8">Sin trabajadores</td></tr>'}
+    ${data.workers.map(w => `<tr><td>${esc(w.nombre)}${w.directivo ? ' <span class="pill">Directivo</span>' : ''}<br><span class="small">${esc(w.cedula)}</span>${w.certificado ? `<br><span class="small">Cert. ${esc(w.certificado)} · Período ${esc(w.periodo || '')}</span><form data-cert="${w.id}"><input type="date" name="fechaAprobacion" value="${esc(w.fechaAprobacion || '')}" title="Fecha de aprobación"><input type="date" name="fechaEmision" value="${esc(w.fechaEmision || '')}" title="Fecha de emisión"><button class="btn btn-sm btn-sec">Fechas</button></form>` : ''}</td><td>${esc(w.cargo)}</td><td>${w.lecturas}</td><td>${w.tareas}</td><td>${w.evaluaciones}</td><td><b>${w.total}</b></td><td style="min-width:110px"><div class="bar"><i style="width:${w.avance}%"></i></div><span class="small">${w.avance} %</span></td><td><button class="btn btn-sm danger" data-delw="${w.id}">Eliminar</button></td></tr><tr><td class="worker-url" colspan="8">${workerLink(w)} <button class="btn btn-sm btn-sec" data-copy="${esc(w.token)}">Copiar link</button></td></tr>`).join('') || '<tr><td colspan="8">Sin trabajadores</td></tr>'}
     </table></div>
     <h3>Agregar trabajador</h3><form class="f" id="nw"><label>Nombre<input name="nombre" required></label><label>Cédula<input name="cedula" required inputmode="numeric" maxlength="10"></label><label>Cargo<input name="cargo" required></label><label><input type="checkbox" name="directivo"> Directivo/Rep. legal</label><div><button class="btn btn-aula">Agregar</button></div></form>
     <h3>Importar Excel o CSV</h3><p class="small"><a href="/api/admin/igualdad/plantilla.xlsx">Descargar plantilla Excel</a> · <a href="/api/admin/igualdad/plantilla.csv">Descargar plantilla CSV</a>. Columnas: nombre, cedula, cargo, directivo. Borre la fila de ejemplo.</p>
@@ -109,7 +116,7 @@ async function igualdadAdmin(root) {
     </table></div>
     <h3>Acciones Art. 4</h3><p class="small">Registre solo acciones reales de sensibilización sobre el valor de los trabajos, con fecha y participantes identificables. En el SUT, lo hecho en 2025 se reporta hasta el 30 de noviembre de 2026 (MDT-2025-185) y lo hecho en 2026 se reporta en enero de 2027. El eje de sensibilización es distinto de los cuatro ejes de las 40 horas.</p><form class="f" id="acc"><label>Fecha<input type="date" name="fecha" required></label><label>Tipo<select name="tipo">${TIPOS.map(t => `<option>${esc(t)}</option>`).join('')}</select></label><label class="full">Descripción / evidencia<textarea name="descripcion" required></textarea></label><label class="full">Participantes<input name="participantes" placeholder="Todo el personal, turno A…"></label><div><button class="btn btn-aula">Registrar acción</button></div></form>
     <ul>${data.acciones.map(a => `<li><b>${esc(a.fecha)}</b> · ${esc(a.tipo)} — ${esc(a.descripcion)} <span class="small">${esc(a.participantes || '')}</span> <button class="btn btn-sm danger" data-dela="${a.id}">Eliminar</button></li>`).join('') || '<li>Sin acciones registradas.</li>'}</ul>
-    <h3>Materiales del módulo</h3><p class="small">El manual del curso y el kit de sensibilización ya aparecen en la lectura de cada módulo. Un video magistral se muestra si el servidor tiene IGUALDAD_VIDEO_M1, IGUALDAD_VIDEO_M2, IGUALDAD_VIDEO_M3 o IGUALDAD_VIDEO_M4, o si adjunta aquí un enlace https de YouTube, Vimeo o Drive. Los archivos adicionales se suman sin repetir la misma dirección. La persona los ve cuando la actividad está desbloqueada.</p>
+    <h3>Materiales del módulo</h3><p class="small">El manual y el kit de sensibilización se descargan en Documentos de la empresa; el enlace del trabajador no los muestra. El video del módulo (MP4 subido a la lectura, enlace https, o IGUALDAD_VIDEO_M1 a IGUALDAD_VIDEO_M4) aparece cuando esa actividad está desbloqueada. El módulo siguiente sigue cerrado hasta aprobar la evaluación anterior.</p>
     <form class="f" id="mat"><label>Módulo<select name="module_key">${MODS.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}</select></label><label>Actividad<select name="activity"><option value="lectura">Lectura</option><option value="taller">Taller</option><option value="evaluacion">Evaluación</option><option value="prueba">Prueba final</option></select></label><label>Tipo<select name="kind"><option value="video">Video (enlace)</option><option value="pdf">PDF</option><option value="mp4">MP4</option></select></label><label>Título<input name="title"></label><label class="full">Enlace https<input name="url" placeholder="https://"></label><label class="full">Archivo<input name="file" type="file" accept=".pdf,.mp4,application/pdf,video/mp4"></label><div><button class="btn btn-aula">Adjuntar</button></div></form>
     <ul>${(data.materiales || []).map(f => `<li>${esc(f.module_key)} · ${esc(f.activity)} · ${esc(f.kind)} · ${esc(f.title || f.original_name || f.url)} <button class="btn btn-sm danger" data-delm="${f.id}">Eliminar</button></li>`).join('') || '<li>Sin materiales.</li>'}</ul>`;
   }

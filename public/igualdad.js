@@ -12,8 +12,7 @@ function infoPage() {
     <div class="card"><h3>Qué incluye cada módulo</h3><ul><li>Lectura guiada · 3,5 h</li><li>Taller de caso · 3 h</li><li>Evaluación · 2 h, mínimo 70 %</li></ul><p class="small">La prueba final integradora acredita 6 h. En total, 40 h.</p></div>
   </div>
   <div class="card" style="margin-top:18px"><h3>Materiales y reporte</h3>
-  <p>El manual del curso y el kit de sensibilización acompañan cada lectura. El video magistral aparece cuando la organización configura su enlace.</p>
-  <p><a class="btn btn-sm btn-aula" href="/materiales/igualdad/Manual_Curso_40h_Igualdad_Salarial_Consultoria_Sanchez.pdf">Manual del curso (PDF)</a> <a class="btn btn-sm btn-sec" href="/materiales/igualdad/Kit_SUT_Sensibilizacion_Certificado_Consultoria_Sanchez.pdf">Kit SUT de sensibilización (PDF)</a></p>
+  <p>En el enlace personal, la lectura de cada módulo desbloqueado muestra su video. El manual completo y el kit de sensibilización se entregan a la empresa; no aparecen en el enlace del trabajador.</p>
   <p class="small">En el SUT, las acciones de 2025 se reportan hasta el 30 de noviembre de 2026 (MDT-2025-185). Las acciones de 2026 se reportan en enero de 2027 (Art. 5 del MDT-2025-006). El Excel ordena la evidencia; la constancia oficial se descarga del SUT. La sensibilización del Art. 4 es una obligación distinta de las 40 horas.</p></div>
   </section>`;
 }

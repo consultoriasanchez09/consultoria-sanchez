@@ -47,7 +47,7 @@ footer.bottom{background:var(--navy);color:#cfd8e3;padding:30px 0;text-align:cen
 body.app{background:var(--gris-cl)}
 .layout{display:grid;grid-template-columns:280px 1fr;gap:24px;padding:24px 0}
 .side{background:#fff;border-radius:var(--r);padding:16px;align-self:start}.side a{display:block;padding:10px 12px;border-radius:8px;text-decoration:none;color:var(--txt);cursor:pointer}.side a.on,.side a:hover{background:#e6f5fc;color:var(--azul-osc)}
-.main{background:#fff;border-radius:var(--r);padding:28px;min-height:400px}
+.main{background:#fff;border-radius:var(--r);padding:28px;min-height:400px;min-width:0}
 .video{position:relative;padding-top:56.25%;border-radius:10px;overflow:hidden;background:#000;margin:12px 0}.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .lesson{border:1px solid #e3e9ef;border-radius:12px;padding:18px;margin-bottom:16px}
 table.t{width:100%;border-collapse:collapse;font-size:.95rem}table.t td,table.t th{padding:8px;border-bottom:1px solid #eee;text-align:left}
@@ -59,7 +59,11 @@ table.t{width:100%;border-collapse:collapse;font-size:.95rem}table.t td,table.t 
 .kpi{background:var(--gris-cl);border-radius:12px;padding:12px 14px;border-top:3px solid var(--azul)}
 .kpi b{display:block;font-size:1.35rem;color:var(--navy);line-height:1.2}
 .kpi span{font-size:.78rem;color:#5b6b7b}
-.table-wrap{overflow-x:auto}
+.table-wrap{overflow-x:auto;max-width:100%}
+a.person-link{color:var(--azul-osc);font-size:.85rem;line-height:1.35;text-decoration:underline}
+a.person-link .person-token{overflow-wrap:anywhere}
+td.worker-url{padding-top:0;border-bottom:1px solid #e3e9ef}
+td.worker-url .btn{white-space:nowrap;margin-left:8px;vertical-align:baseline}
 .bar{height:8px;background:#e3e9ef;border-radius:99px;overflow:hidden;min-width:72px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--azul-osc),var(--azul));border-radius:99px}
 .pill{display:inline-block;background:#e6f5fc;color:var(--azul-osc);border-radius:99px;padding:1px 8px;font-size:.75rem;font-weight:700}

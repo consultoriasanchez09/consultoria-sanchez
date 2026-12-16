@@ -8,21 +8,6 @@ const m3 = require('./m3');
 const m4 = require('./m4');
 const finalTest = require('./final');
 
-/** PDFs del curso, servidos desde public/ para que sobrevivan al disco efímero. */
-const STATIC_PDFS = [
-  {
-    activity: 'lectura',
-    kind: 'pdf',
-    title: 'Manual completo del curso de 40 horas · Consultoría Sánchez',
-    file: 'Manual_Curso_40h_Igualdad_Salarial_Consultoria_Sanchez.pdf'
-  },
-  {
-    activity: 'lectura',
-    kind: 'pdf',
-    title: 'Kit SUT de sensibilización, asistencia y certificado · Consultoría Sánchez',
-    file: 'Kit_SUT_Sensibilizacion_Certificado_Consultoria_Sanchez.pdf'
-  }
-];
 const MATERIAL_DIR = '/materiales/igualdad/';
 
 /** Rota las opciones para que la respuesta correcta no caiga siempre en el mismo lugar. */
@@ -38,7 +23,6 @@ function spread(questions) {
 
 const modules = [m1, m2, m3, m4].map(m => ({
   ...m,
-  materials: [...STATIC_PDFS, ...(m.materials || [])],
   questions: spread(m.questions)
 }));
 const finalExam = { ...finalTest, questions: spread(finalTest.questions) };
@@ -85,7 +69,7 @@ function materialKey(file) {
   return 'id:' + file.kind + ':' + (file.id ?? '') + ':' + (file.url || '');
 }
 
-/** Materiales declarados en código: PDFs estáticos y video opcional (env o url del módulo). */
+/** Materiales declarados en código: PDF propio del módulo, si lo hay, y video opcional (env o url). */
 function staticMaterials(moduleKey, activity) {
   const mod = byId(moduleKey);
   if (!mod || !Array.isArray(mod.materials)) return [];
@@ -133,5 +117,5 @@ function mergeMaterials(staticFiles, dbFiles) {
 
 module.exports = {
   modules, finalExam, TIPOS_ART4, HOURS, MODULE_HOURS, TOTAL_HOURS, PASS, MAX_ATTEMPTS, byId,
-  STATIC_PDFS, staticMaterials, mergeMaterials, canonMedia
+  staticMaterials, mergeMaterials, canonMedia
 };
