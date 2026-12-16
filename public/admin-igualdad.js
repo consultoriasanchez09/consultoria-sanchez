@@ -100,6 +100,15 @@ async function igualdadAdmin(root) {
     return `<a class="person-link" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}"><span class="person-host">${esc(location.origin)}/igualdad/</span><wbr><span class="person-token">${esc(w.token)}</span></a>`;
   }
 
+  function fraseCertificados(workers) {
+    const list = workers || [];
+    const emitidos = list.filter(w => w.certificado).length;
+    const total = list.length;
+    const cert = emitidos === 1 ? '1 certificado emitido' : emitidos + ' certificados emitidos';
+    const gente = total === 1 ? '1 trabajador' : total + ' trabajadores';
+    return `Incluye ${cert} de ${gente}.`;
+  }
+
   function dashboard() {
     const k = data.kpi;
     return `<div class="kpis">
@@ -127,6 +136,7 @@ async function igualdadAdmin(root) {
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/kit-sut">Kit SUT (PDF)</a>
       <a class="btn btn-sm btn-aula" href="/api/admin/igualdad/companies/${companyId}/documentos.zip">Descargar todo (ZIP)</a>
     </p>
+    <p class="small">${fraseCertificados(data.workers)}</p>
     <h3>Trabajadores</h3><div class="table-wrap"><table class="t"><tr><th>Trabajador</th><th>Cargo</th><th>Lecturas (h)</th><th>Tareas (h)</th><th>Evaluaciones (h)</th><th>Total (h)</th><th>Avance</th><th></th></tr>
     ${data.workers.map(w => `<tr><td>${esc(w.nombre)}${w.directivo ? ' <span class="pill">Directivo</span>' : ''}<br><span class="small">${esc(w.cedula)}</span>${w.certificado ? `<br><span class="small">Cert. ${esc(w.certificado)} · Período ${esc(w.periodo || '')}</span><form data-cert="${w.id}"><input type="date" name="fechaAprobacion" value="${esc(w.fechaAprobacion || '')}" title="Fecha de aprobación"><input type="date" name="fechaEmision" value="${esc(w.fechaEmision || '')}" title="Fecha de emisión"><button class="btn btn-sm btn-sec">Fechas</button></form>` : ''}</td><td>${esc(w.cargo)}</td><td>${w.lecturas}</td><td>${w.tareas}</td><td>${w.evaluaciones}</td><td><b>${w.total}</b></td><td style="min-width:110px"><div class="bar"><i style="width:${w.avance}%"></i></div><span class="small">${w.avance} %</span></td><td><button class="btn btn-sm danger" data-delw="${w.id}">Eliminar</button></td></tr><tr><td class="worker-url" colspan="8">${workerLink(w)} <button class="btn btn-sm btn-sec" data-copy="${esc(w.token)}">Copiar link</button></td></tr>`).join('') || '<tr><td colspan="8">Sin trabajadores</td></tr>'}
     </table></div>

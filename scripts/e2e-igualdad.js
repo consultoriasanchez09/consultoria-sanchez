@@ -128,6 +128,10 @@ async function main() {
   check('kpi directivos 0/1', dash.json.kpi.directivos === '0/1', dash.json.kpi.directivos);
   const pedro = dash.json.workers.find(x => x.cedula === '1710034065');
   check('enlace personal', pedro && pedro.token.length > 20);
+  const zipTemprano = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos.zip');
+  const zipTempranoPack = await JSZip.loadAsync(zipTemprano.buf);
+  const zipTempranoNames = Object.keys(zipTempranoPack.files).filter(n => !zipTempranoPack.files[n].dir);
+  check('sin certificados el ZIP no cambia', zipTemprano.status === 200 && zipTempranoNames.length === 10 && zipTempranoNames.every(n => !n.startsWith('Certificados/')), zipTempranoNames.join(','));
 
   const pub = client();
   let st = await pub('/api/igualdad/' + pedro.token);
@@ -321,14 +325,26 @@ async function main() {
   const kitDisk = fs.readFileSync(path.join(__dirname, '..', 'public', 'materiales', 'igualdad', kitName));
   const manualZip = await zip.file(manualName).async('nodebuffer');
   const kitZip = await zip.file(kitName).async('nodebuffer');
-  check('ZIP con los 10 documentos', zipRes.status === 200 && zipNames.length === 10 && zipNames.includes(manualName) && zipNames.includes(kitName) && zipNames.some(n => n.includes('Politica')) && zipNames.some(n => n === 'Reporte_Igualdad_Salarial_1791234567001.xlsx'), zipNames.join(','));
+  const zipFiles = zipNames.filter(n => !zip.files[n].dir);
+  const pedroCertName = 'Certificados/Certificado_PEDRO_PRUEBA_1710034065.pdf';
+  check('ZIP con los 10 documentos y el certificado de Pedro', zipRes.status === 200 && zipFiles.length === 12 && zipFiles.includes(manualName) && zipFiles.includes(kitName) && zipFiles.includes(pedroCertName) && zipFiles.includes('Certificados/LEEME.txt') && zipFiles.some(n => n.includes('Politica')) && zipFiles.some(n => n === 'Reporte_Igualdad_Salarial_1791234567001.xlsx'), zipFiles.join(','));
+  const leeme = await zip.file('Certificados/LEEME.txt').async('string');
+  check('el aviso lista solo a quien no tiene certificado', leeme.includes('40 horas') && leeme.includes('Luis Pérez') && leeme.includes('0926687856') && !leeme.includes('Pedro') && !leeme.includes('1710034065'));
+  const pedroEnKit = await zip.file(pedroCertName).async('nodebuffer');
+  const pedroPdfPersonal = await pub('/api/igualdad/' + pedro.token + '/certificado.pdf');
+  const textoKit = decodePdfText(pedroEnKit);
+  const textoPersonal = decodePdfText(pedroPdfPersonal.buf);
+  check('el certificado del kit es el mismo PDF del enlace', pedroPdfPersonal.status === 200 && pedroEnKit.slice(0, 4).toString() === '%PDF'
+    && textoKit.slice(0, 700) === textoPersonal.slice(0, 700)
+    && textoKit.includes(back.json.certificado) && textoPersonal.includes(back.json.certificado)
+    && textoKit.includes('Pedro Prueba') && textoKit.includes('Nota final 90') && textoKit.includes('Alimentos Andinos'));
   check('el ZIP copia el manual y el kit sin modificarlos', manualZip.equals(manualDisk) && kitZip.equals(kitDisk) && manualDisk.subarray(0, 5).toString() === '%PDF-');
   const manualDoc = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos/manual-curso');
   const kitDoc = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos/kit-sut');
   check('admin descarga el manual y el kit', manualDoc.status === 200 && manualDoc.buf.equals(manualDisk) && kitDoc.status === 200 && kitDoc.buf.equals(kitDisk) && (manualDoc.headers.get('content-disposition') || '').includes(manualName));
   const ui = await fetch(BASE + '/admin-igualdad.js');
   const uiText = await ui.text();
-  check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
+  check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('certificados emitidos') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
   check('el enlace personal es un vínculo y se puede copiar', uiText.includes('class="person-link"') && uiText.includes('person-host') && uiText.includes('person-token') && uiText.includes('target="_blank"') && uiText.includes('Copiar link') && uiText.includes("location.origin + '/igualdad/'"));
   check('crear y editar empresa están separados', uiText.includes('id="nuevaEmp"') && uiText.includes('Nueva empresa') && uiText.includes('Editando:') && uiText.includes('empresaInicial') && uiText.includes('trabajadores quedan igual'));
   const evalRow = dash.json.evaluaciones.find(r => r.cedula === '1710034065' && r.eval_key === 'final');
@@ -446,6 +462,21 @@ async function main() {
   check('el lote deja un código verificable', ana && ana.certificado && ana.certificado.startsWith('CSLM-') && ana.fechaAprobacion === '2025-12-15');
   const anaView = await pub('/api/igualdad/' + ana.token);
   check('el certificado emitido en lote no depende del avance', anaView.json.certificate && anaView.json.certificate.code === ana.certificado && anaView.json.hours.total === 0 && anaView.json.certificate.periodo === 2025);
+  const zipLoteRes = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos.zip');
+  const zipLote = await JSZip.loadAsync(zipLoteRes.buf);
+  const anaCertName = 'Certificados/Certificado_ANA_LOTE_1712345675.pdf';
+  const luisLoteName = 'Certificados/Certificado_LUIS_LOTE_0901234567.pdf';
+  const zipLoteNames = Object.keys(zipLote.files).filter(n => !zipLote.files[n].dir);
+  check('el kit incluye los certificados emitidos en lote', zipLoteNames.includes(anaCertName) && zipLoteNames.includes(luisLoteName) && zipLoteNames.includes('Certificados/Certificado_PEDRO_PRUEBA_1710034065.pdf'));
+  const leemeLote = await zipLote.file('Certificados/LEEME.txt').async('string');
+  check('el aviso del lote no incluye a quien ya tiene certificado', leemeLote.includes('0926687856') && !leemeLote.includes('1712345675') && !leemeLote.includes('0901234567'));
+  const anaEnKit = await zipLote.file(anaCertName).async('nodebuffer');
+  const anaPdf = await pub('/api/igualdad/' + ana.token + '/certificado.pdf');
+  const textoAnaKit = decodePdfText(anaEnKit);
+  const textoAna = decodePdfText(anaPdf.buf);
+  check('el certificado manual del kit coincide con el enlace', anaPdf.status === 200 && anaEnKit.slice(0, 4).toString() === '%PDF'
+    && textoAnaKit.slice(0, 700) === textoAna.slice(0, 700)
+    && textoAnaKit.includes(ana.certificado) && textoAnaKit.includes('Ana Lote') && !textoAnaKit.includes('Nota final'));
   check('el lote no abre los módulos siguientes', anaView.json.modules[0].unlocked && !anaView.json.modules[1].unlocked && anaView.json.modules[1].lectura.materials.length === 0);
   const anaVer = await pub('/api/verificar/' + ana.certificado);
   check('verificar el lote', anaVer.json.valid === true && anaVer.json.trabajador === 'Ana Lote' && anaVer.json.cargo === 'Cajera' && anaVer.json.periodo === 2025 && anaVer.json.nota == null && anaVer.json.fechaEmision.includes('diciembre de 2025'));
