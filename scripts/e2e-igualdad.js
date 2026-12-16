@@ -167,6 +167,7 @@ async function main() {
   const right = content.modules[0].questions.map(q => q.answer);
   st = await pub('/api/igualdad/' + pedro.token + '/evaluacion/m1', { body: { answers: right } });
   check('evaluación aprobada 100 y abre m2', st.json.modules[0].evaluacion.passed && st.json.modules[0].evaluacion.score === 100 && st.json.modules[1].unlocked && st.json.hours.total === 8.5, JSON.stringify(st.json.hours));
+  check('la aprobación automática muestra Aprobado', st.json.modules[0].evaluacion.estado === 'Aprobado' && st.json.modules[0].evaluacion.comment === 'Aprobado' && st.json.modules[0].evaluacion.intentosTexto === '2/3');
   const noCert = await pub('/api/igualdad/' + pedro.token + '/certificado.pdf');
   check('sin certificado con un solo módulo', noCert.status === 403);
 
@@ -347,6 +348,7 @@ async function main() {
   check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('certificados emitidos') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
   check('el enlace personal es un vínculo y se puede copiar', uiText.includes('class="person-link"') && uiText.includes('person-host') && uiText.includes('person-token') && uiText.includes('target="_blank"') && uiText.includes('Copiar link') && uiText.includes("location.origin + '/igualdad/'"));
   check('crear y editar empresa están separados', uiText.includes('id="nuevaEmp"') && uiText.includes('Nueva empresa') && uiText.includes('Editando:') && uiText.includes('empresaInicial') && uiText.includes('trabajadores quedan igual'));
+  check('la tabla puede dar otra oportunidad sin marcar Aprobada', uiText.includes('Dar otra oportunidad') && uiText.includes('name="passed"') && !uiText.includes('name="passed" checked'));
   const evalRow = dash.json.evaluaciones.find(r => r.cedula === '1710034065' && r.eval_key === 'final');
   check('tabla de evaluación con recálculo', evalRow && evalRow.estado.includes('recálculo') && evalRow.nota === 90, JSON.stringify(evalRow));
 
@@ -485,6 +487,47 @@ async function main() {
   check('admin cambia la fecha dentro de 2025', fechas.status === 200 && pedroVer.json.fechaAprobacion.includes('junio de 2025') && pedroVer.json.fechaEmision.includes('junio de 2025'), JSON.stringify(pedroVer.json));
   const malAnio = await admin('/api/admin/igualdad/workers/' + pedro.id + '/certificado', { body: { fechaAprobacion: '2026-06-01', fechaEmision: '2026-06-01' } });
   check('no acepta una fecha de otro año', malAnio.status === 400);
+
+  const luisOp = (await admin('/api/admin/igualdad/companies/' + companyId)).json.workers.find(w => w.cedula === '0926687856');
+  await pub('/api/igualdad/' + luisOp.token + '/lectura/m1', { body: {} });
+  await pub('/api/igualdad/' + luisOp.token + '/taller/m1', { body: { answer: taller } });
+  const malas = content.modules[0].questions.map(q => (q.answer + 1) % 4);
+  const buenas = content.modules[0].questions.map(q => q.answer);
+  let luisSt;
+  for (let i = 0; i < 3; i++) luisSt = await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: malas } });
+  const reprobada = luisSt.json.modules[0].evaluacion;
+  check('tres intentos dejan la evaluación reprobada', luisSt.status === 200 && reprobada.estado === 'Reprobado' && reprobada.comment === 'Reprobado — puede darle otra oportunidad' && reprobada.canRetry === false && reprobada.attempts === 3 && reprobada.intentosTexto === '3/3');
+  check('no hay un cuarto intento', (await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: buenas } })).status === 400);
+  let filaLuis = (await admin('/api/admin/igualdad/companies/' + companyId)).json.evaluaciones.find(r => r.cedula === '0926687856' && r.eval_key === 'm1');
+  check('la tabla muestra el reprobar y ofrece otra oportunidad', filaLuis.estado === 'Reprobado' && filaLuis.comment === 'Reprobado — puede darle otra oportunidad' && filaLuis.puedeOtra === true && filaLuis.intentos === '3/3');
+  const pronto = await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm2' } });
+  check('no da oportunidad si no está reprobada', pronto.status === 400);
+  const otra = await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm1' } });
+  check('da otra oportunidad', otra.status === 200 && otra.json.round === 2 && otra.json.fecha);
+  luisSt = await pub('/api/igualdad/' + luisOp.token);
+  const fresca = luisSt.json.modules[0].evaluacion;
+  check('la nueva oportunidad muestra las preguntas', fresca.canRetry === true && fresca.attempts === 0 && fresca.questions.length === 10 && fresca.intentosTexto === 'Oportunidad 2: 0/3' && fresca.estado === 'Pendiente' && !fresca.review);
+  luisSt = await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: malas } });
+  check('el intento nuevo no borra los anteriores', luisSt.json.modules[0].evaluacion.attempts === 1 && luisSt.json.modules[0].evaluacion.historial === 4 && luisSt.json.modules[0].evaluacion.intentosTexto === 'Oportunidad 2: 1/3' && luisSt.json.modules[0].evaluacion.passed === false);
+  luisSt = await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: buenas } });
+  check('aprueba en la nueva oportunidad', luisSt.status === 200 && luisSt.json.modules[0].evaluacion.passed && luisSt.json.modules[0].evaluacion.estado === 'Aprobado' && luisSt.json.modules[0].evaluacion.comment === 'Aprobado' && luisSt.json.modules[0].evaluacion.score === 100 && luisSt.json.modules[1].unlocked);
+  filaLuis = (await admin('/api/admin/igualdad/companies/' + companyId)).json.evaluaciones.find(r => r.cedula === '0926687856' && r.eval_key === 'm1');
+  check('la fila aprobada ya no ofrece otra oportunidad', filaLuis.estado === 'Aprobado' && filaLuis.comment === 'Aprobado' && filaLuis.puedeOtra === false && filaLuis.intentos === 'Oportunidad 2: 2/3' && filaLuis.oportunidades.length === 1 && filaLuis.oportunidades[0].round === 2 && filaLuis.oportunidades[0].fecha);
+  const xlsOp = await admin('/api/admin/igualdad/companies/' + companyId + '/reporte.xlsx');
+  const wbOp = new ExcelJS.Workbook();
+  await wbOp.xlsx.load(xlsOp.buf);
+  const filasOp = [];
+  wbOp.getWorksheet('Evaluaciones').eachRow(r => filasOp.push([r.getCell(2).text, r.getCell(3).text, r.getCell(5).text, r.getCell(6).text, r.getCell(7).text]));
+  check('el Excel trae el comentario automático', filasOp.some(r => r[0] === '0926687856' && r[1].includes('Derechos') && r[2] === 'Oportunidad 2: 2/3' && r[3] === 'Aprobado' && r[4] === 'Aprobado'));
+  await pub('/api/igualdad/' + luisOp.token + '/lectura/m2', { body: {} });
+  await pub('/api/igualdad/' + luisOp.token + '/taller/m2', { body: { answer: taller } });
+  const malas2 = content.modules[1].questions.map(q => (q.answer + 1) % 4);
+  for (let i = 0; i < 3; i++) await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m2', { body: { answers: malas2 } });
+  check('puede dar una segunda oportunidad', (await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm2' } })).status === 200);
+  for (let i = 0; i < 3; i++) await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m2', { body: { answers: malas2 } });
+  const tercera = await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm2' } });
+  luisSt = await pub('/api/igualdad/' + luisOp.token);
+  check('una oportunidad nueva vuelve a abrir la evaluación', tercera.status === 200 && tercera.json.round === 3 && luisSt.json.modules[1].evaluacion.canRetry === true && luisSt.json.modules[1].evaluacion.intentosTexto === 'Oportunidad 3: 0/3' && luisSt.json.modules[1].evaluacion.historial === 6);
 
   const cliOut = '/tmp/ig-cli-out-' + Date.now();
   const cliDb = cliOut + '.db';
