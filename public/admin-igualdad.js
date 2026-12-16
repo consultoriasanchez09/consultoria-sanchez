@@ -5,15 +5,37 @@ async function igualdadAdmin(root) {
   let companies = [];
   let data = null;
   let flash = '';
+  let creating = false;
   let companyId = Number(sessionStorage.getItem('igCompany') || 0);
+
+  function empresaInicial(list) {
+    const conPersonal = list.filter(c => Number(c.trabajadores) > 0);
+    if (conPersonal.length) return conPersonal.reduce((a, b) => (a.id > b.id ? a : b)).id;
+    return list[0]?.id || 0;
+  }
 
   async function reload(id, keepFlash) {
     if (!keepFlash) flash = '';
     companies = await api('/api/admin/igualdad/companies');
-    if (id) companyId = id;
-    if (companyId && !companies.some(c => c.id === companyId)) companyId = companies[0]?.id || 0;
-    sessionStorage.setItem('igCompany', String(companyId || ''));
+    if (id) {
+      creating = false;
+      companyId = id;
+    } else if (creating) {
+      companyId = 0;
+    } else if (!companyId || !companies.some(c => c.id === companyId)) {
+      companyId = empresaInicial(companies);
+    }
+    if (creating || !companyId) sessionStorage.removeItem('igCompany');
+    else sessionStorage.setItem('igCompany', String(companyId));
     data = companyId ? await api('/api/admin/igualdad/companies/' + companyId) : null;
+    draw();
+  }
+
+  function nuevaEmpresa() {
+    creating = true;
+    companyId = 0;
+    data = null;
+    sessionStorage.removeItem('igCompany');
     draw();
   }
 
@@ -22,16 +44,17 @@ async function igualdadAdmin(root) {
     root.innerHTML = `<h2 class="t">Igualdad Salarial · 40 horas</h2>
     <p class="small">Curso de Consultoría Sánchez, actualizado a 2026. El Excel ordena horas, evaluaciones y acciones del Art. 4. El reporte oficial se carga en el SUT: acciones de 2025 hasta el 30 de noviembre de 2026 (MDT-2025-185); acciones de 2026 en enero de 2027 (Art. 5 del MDT-2025-006). La sensibilización no reemplaza las 40 horas ni el Plan de Igualdad de quienes tienen 50 o más trabajadores (plazo de registro 31 de diciembre de 2026, MDT-2025-184).</p>
     ${flash ? `<p class="ok-pill">${esc(flash)}</p>` : ''}
-    <form class="f" id="pick"><label>Empresa<select name="id"><option value="">— Nueva —</option>${opts}</select></label></form>
+    <form class="f" id="pick"><label>Empresa<select name="id"><option value="">— Nueva —</option>${opts}</select></label><div style="align-self:end"><button type="button" class="btn btn-sec" id="nuevaEmp" style="border:1px solid #cdd6e0;margin-bottom:12px">Nueva empresa</button></div></form>
     ${companyForm()}
+    ${!data && companies.length ? '<p>Está creando una empresa nueva. Las empresas ya registradas siguen en la lista.</p>' : ''}
     ${loteForm()}
-    ${data ? dashboard() : '<p>Cree la primera empresa para registrar trabajadores y horas.</p>'}`;
+    ${data ? dashboard() : (companies.length ? '' : '<p>Cree la primera empresa para registrar trabajadores y horas.</p>')}`;
     bind();
   }
 
   function companyForm() {
     const c = data?.company;
-    return `<h3>${c ? 'Datos de la empresa' : 'Nueva empresa'}</h3><form class="f" id="emp">
+    return `<h3>${c ? 'Editando: ' + esc(c.razon_social) : 'Nueva empresa'}</h3><form class="f" id="emp">
       <label>Razón social<input name="razon_social" required value="${esc(c?.razon_social || '')}"></label>
       <label>RUC (13 dígitos)<input name="ruc" required inputmode="numeric" maxlength="13" value="${esc(c?.ruc || '')}"></label>
       <label class="full">Representante legal<input name="representante_legal" required value="${esc(c?.representante_legal || '')}"></label>
@@ -123,18 +146,45 @@ async function igualdadAdmin(root) {
 
   function bind() {
     const pick = root.querySelector('#pick select');
-    if (pick) pick.onchange = () => reload(Number(pick.value) || 0);
+    if (pick) pick.onchange = () => {
+      const id = Number(pick.value) || 0;
+      if (!id) return nuevaEmpresa();
+      reload(id);
+    };
+    const nueva = root.querySelector('#nuevaEmp');
+    if (nueva) nueva.onclick = () => nuevaEmpresa();
     root.querySelector('#emp').onsubmit = async e => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const body = { razon_social: fd.get('razon_social'), ruc: fd.get('ruc'), representante_legal: fd.get('representante_legal'), direccion: fd.get('direccion'), ciudad: fd.get('ciudad'), actividad: fd.get('actividad'), auto_approve: fd.get('auto_approve') === 'on', periodo: Number(fd.get('periodo')), cert_fecha: fd.get('cert_fecha') };
       try {
-        if (data) { await api('/api/admin/igualdad/companies/' + companyId, { method: 'PATCH', body }); reload(companyId); }
-        else { const r = await api('/api/admin/igualdad/companies', { body }); reload(r.id); }
+        if (data) {
+          const nuevo = String(body.ruc || '').replace(/\D/g, '');
+          const actual = String(data.company.ruc || '').replace(/\D/g, '');
+          if (nuevo !== actual) {
+            const seguir = confirm(`El RUC cambió. Se creará una empresa nueva con el RUC ${nuevo}. ${data.company.razon_social} y sus trabajadores quedan igual. ¿Continuar?`);
+            if (!seguir) { draw(); return; }
+            const r = await api('/api/admin/igualdad/companies', { body });
+            reload(r.id);
+            return;
+          }
+          await api('/api/admin/igualdad/companies/' + companyId, { method: 'PATCH', body });
+          reload(companyId);
+        } else {
+          const r = await api('/api/admin/igualdad/companies', { body });
+          reload(r.id);
+        }
       } catch (err) { alert(err.message); }
     };
     const delEmp = root.querySelector('#delEmp');
-    if (delEmp) delEmp.onclick = async () => { if (!confirm('¿Eliminar la empresa y sus trabajadores?')) return; await api('/api/admin/igualdad/companies/' + companyId, { method: 'DELETE' }); companyId = 0; reload(0); };
+    if (delEmp) delEmp.onclick = async () => {
+      if (!confirm('¿Eliminar la empresa y sus trabajadores?')) return;
+      await api('/api/admin/igualdad/companies/' + companyId, { method: 'DELETE' });
+      creating = false;
+      companyId = 0;
+      sessionStorage.removeItem('igCompany');
+      reload(0);
+    };
     root.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
       const url = location.origin + '/igualdad/' + b.dataset.copy;
       try { await navigator.clipboard.writeText(url); } catch { prompt('Copie el enlace', url); return; }

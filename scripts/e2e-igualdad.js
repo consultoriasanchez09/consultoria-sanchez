@@ -107,6 +107,21 @@ async function main() {
   const imp = await admin('/api/admin/igualdad/companies/' + companyId + '/import', { body: fd });
   check('importa una fila y reporta la cédula mala', imp.status === 200 && imp.json.created === 1 && imp.json.errors.length === 1, JSON.stringify(imp.json));
 
+  const dup = await admin('/api/admin/igualdad/companies', { body: { razon_social: 'Otra Empresa Distinta', ruc: '1791234567001', representante_legal: 'Alguien Más' } });
+  check('RUC repetido no crea otra empresa', dup.status === 400 && dup.json.error === 'Ya existe una empresa con ese RUC', JSON.stringify(dup.json));
+  const move = await admin('/api/admin/igualdad/companies/' + companyId, { method: 'PATCH', body: { razon_social: 'Empresa Ajena', ruc: '0999999999001', representante_legal: 'Otra Persona' } });
+  check('no cambia el RUC si hay trabajadores', move.status === 400 && move.json.error === 'No se puede cambiar el RUC de una empresa que tiene trabajadores. Cree una empresa nueva; esta y su personal no se modifican.', JSON.stringify(move.json));
+  const intacta = await admin('/api/admin/igualdad/companies/' + companyId);
+  check('la empresa y sus trabajadores siguen', intacta.json.company.ruc === '1791234567001' && intacta.json.company.razon_social.includes('Alimentos') && intacta.json.workers.length === 2);
+  const vacia = await admin('/api/admin/igualdad/companies', { body: { razon_social: 'Sin Personal Cía.', ruc: '0998888888001', representante_legal: 'Ana López' } });
+  const corregida = await admin('/api/admin/igualdad/companies/' + vacia.json.id, { method: 'PATCH', body: { ruc: '0998888888002' } });
+  check('sin trabajadores se puede corregir el RUC', vacia.status === 200 && corregida.status === 200);
+  const choque = await admin('/api/admin/igualdad/companies/' + vacia.json.id, { method: 'PATCH', body: { ruc: '1791234567001' } });
+  check('no copia el RUC de otra empresa', choque.status === 400 && choque.json.error === 'Ya existe una empresa con ese RUC');
+  const lista = await admin('/api/admin/igualdad/companies');
+  check('la lista cuenta trabajadores', lista.json.find(c => c.id === companyId).trabajadores === 2 && lista.json.find(c => c.id === vacia.json.id).trabajadores === 0);
+  await admin('/api/admin/igualdad/companies/' + vacia.json.id, { method: 'DELETE' });
+
   let dash = await admin('/api/admin/igualdad/companies/' + companyId);
   check('sede y actividad', dash.json.company.ciudad === 'Quito' && dash.json.company.direccion.includes('Amazonas') && dash.json.company.actividad.includes('alimenticios'));
   check('kpi trabajadores 2', dash.json.kpi.trabajadores === 2);
@@ -315,6 +330,7 @@ async function main() {
   const uiText = await ui.text();
   check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
   check('el enlace personal es un vínculo y se puede copiar', uiText.includes('class="person-link"') && uiText.includes('person-host') && uiText.includes('person-token') && uiText.includes('target="_blank"') && uiText.includes('Copiar link') && uiText.includes("location.origin + '/igualdad/'"));
+  check('crear y editar empresa están separados', uiText.includes('id="nuevaEmp"') && uiText.includes('Nueva empresa') && uiText.includes('Editando:') && uiText.includes('empresaInicial') && uiText.includes('trabajadores quedan igual'));
   const evalRow = dash.json.evaluaciones.find(r => r.cedula === '1710034065' && r.eval_key === 'final');
   check('tabla de evaluación con recálculo', evalRow && evalRow.estado.includes('recálculo') && evalRow.nota === 90, JSON.stringify(evalRow));
 
