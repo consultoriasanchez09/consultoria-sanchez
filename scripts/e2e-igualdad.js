@@ -263,6 +263,32 @@ async function main() {
   const empRows = [];
   wb.getWorksheet('Empresa').eachRow(r => empRows.push(r.getCell(2).text));
   check('Excel trae la razón social', empRows.some(t => String(t).includes('Alimentos Andinos')));
+  const enlaces = await admin('/api/admin/igualdad/companies/' + companyId + '/enlaces.xlsx');
+  const enlacesWb = new ExcelJS.Workbook();
+  await enlacesWb.xlsx.load(enlaces.buf);
+  const hoja = enlacesWb.worksheets[0];
+  const luisLink = [];
+  hoja.eachRow(r => {
+    if (String(r.getCell(4).text) === '0926687856') luisLink.push(r);
+  });
+  const pedroLink = [];
+  hoja.eachRow(r => {
+    if (String(r.getCell(4).text) === '1710034065') pedroLink.push(r);
+  });
+  const pedroUrl = BASE + '/igualdad/' + pedro.token;
+  const pedroCell = pedroLink[0] && pedroLink[0].getCell(5);
+  const pedroHref = pedroCell && pedroCell.value && (pedroCell.value.hyperlink || pedroCell.hyperlink);
+  check('Excel de enlaces con una hoja', enlaces.status === 200
+    && (enlaces.headers.get('content-disposition') || '').includes('Enlaces_Trabajadores_1791234567001.xlsx')
+    && enlacesWb.worksheets.length === 1
+    && hoja.getCell('A1').text.includes('Alimentos Andinos') && hoja.getCell('A1').font.bold
+    && hoja.getCell('A2').text === 'RUC: 1791234567001' && hoja.getCell('A2').font.bold
+    && hoja.getCell('A3').text === 'Capacitación Igualdad Salarial · 40 horas · Consultoría Sánchez'
+    && ['N°', 'Apellidos y nombres', 'Cargo', 'Cédula', 'Enlace personal'].every((h, i) => hoja.getRow(5).getCell(i + 1).text === h)
+    && luisLink.length === 1 && luisLink[0].getCell(4).text === '0926687856' && String(luisLink[0].getCell(4).value) === '0926687856'
+    && pedroLink.length === 1 && pedroCell.text === pedroUrl && pedroHref === pedroUrl
+    && pedroLink[0].getCell(2).text === 'Pedro Prueba' && pedroLink[0].getCell(3).text === 'Supervisor de bodega',
+    JSON.stringify({ href: pedroHref, text: pedroCell && pedroCell.text, ced: luisLink[0] && luisLink[0].getCell(4).value }));
   const sol = await admin('/api/admin/igualdad/solucionario');
   check('solucionario HTML', sol.status === 200 && sol.text.includes('Pautas de corrección'));
   const solPdf = await admin('/api/admin/igualdad/solucionario.pdf');
@@ -278,6 +304,7 @@ async function main() {
   check('las plantillas no traen datos de la empresa de ejemplo', banned.every(s => !kitSrc.includes(s)));
   const anon = client();
   check('documentos exigen sesión', (await anon('/api/admin/igualdad/companies/' + companyId + '/documentos/politica')).status === 401);
+  check('los enlaces exigen sesión', (await anon('/api/admin/igualdad/companies/' + companyId + '/enlaces.xlsx')).status === 401);
   const poster = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos/afiche-valor');
   const posterText = decodePdfText(poster.buf);
   check('afiche PDF con la empresa', poster.status === 200 && poster.buf.slice(0, 4).toString() === '%PDF' && posterText.includes('Alimentos Andinos') && posterText.includes('Quito') && posterText.includes('María Elena') && posterText.includes('IGUAL REMUNERACI') && banned.every(s => !posterText.includes(s)), posterText.slice(0, 240));
@@ -345,7 +372,7 @@ async function main() {
   check('admin descarga el manual y el kit', manualDoc.status === 200 && manualDoc.buf.equals(manualDisk) && kitDoc.status === 200 && kitDoc.buf.equals(kitDisk) && (manualDoc.headers.get('content-disposition') || '').includes(manualName));
   const ui = await fetch(BASE + '/admin-igualdad.js');
   const uiText = await ui.text();
-  check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('certificados emitidos') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
+  check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('certificados emitidos') && uiText.includes('Descargar enlaces (Excel)') && uiText.includes('enlaces.xlsx') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
   check('el enlace personal es un vínculo y se puede copiar', uiText.includes('class="person-link"') && uiText.includes('person-host') && uiText.includes('person-token') && uiText.includes('target="_blank"') && uiText.includes('Copiar link') && uiText.includes("location.origin + '/igualdad/'"));
   check('crear y editar empresa están separados', uiText.includes('id="nuevaEmp"') && uiText.includes('Nueva empresa') && uiText.includes('Editando:') && uiText.includes('empresaInicial') && uiText.includes('trabajadores quedan igual'));
   check('la tabla puede dar otra oportunidad sin marcar Aprobada', uiText.includes('Dar otra oportunidad') && uiText.includes('name="passed"') && !uiText.includes('name="passed" checked'));
