@@ -1,4 +1,8 @@
 y.textContent=new Date().getFullYear();
+const homeCursos=document.getElementById('homeCursos');
+if(homeCursos){fetch('/api/cursos').then(r=>r.json()).then(rows=>{
+ homeCursos.innerHTML=rows.length?rows.map(c=>`<a class="card course-card" href="/cursos/${esc(c.slug)}">${c.image?`<img class="cover" src="${esc(c.image)}" alt="">`:''}<h3>${esc(c.title)}</h3><p>${esc(c.short_description||c.description||'')}</p><p class="price">$${esc(c.priceLabel)}</p></a>`).join(''):'<p>Pronto publicaremos nuevos cursos.</p>';
+}).catch(()=>{homeCursos.innerHTML='<p>No se pudo cargar el catálogo.</p>'})}
 document.querySelectorAll('#menu a').forEach(a=>a.onclick=()=>menu.classList.remove('open'));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yn=v=>v==null||v===''?'—':(v==='S'||v===true||v==='SI'?'Sí':v==='N'||v===false||v==='NO'?'No':esc(v));

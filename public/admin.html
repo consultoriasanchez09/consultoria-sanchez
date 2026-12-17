@@ -9,9 +9,9 @@ async function load(){[courses,students]=await Promise.all([api('/api/admin/cour
 function render(){const opts=courses.map(c=>`<option value="${c.id}">${esc(c.title)}</option>`).join('');
  main.innerHTML=`
  <h2 class="t">Cursos</h2><table class="t"><tr><th>ID</th><th>Curso</th><th>Área</th><th>Clases</th><th>Estudiantes</th><th></th></tr>
- ${courses.map(c=>`<tr><td>${c.id}</td><td>${esc(c.title)}</td><td>${esc(c.area)}</td><td>${c.lessons}</td><td>${c.students}</td><td><button class="btn btn-sm btn-sec" onclick="showLessons(${c.id})">Clases</button> <button class="btn btn-sm danger" onclick="del('courses',${c.id})">Eliminar</button></td></tr>`).join('')}</table>
+ ${courses.map(c=>`<tr><td>${c.id}</td><td>${esc(c.title)}<br><span class="small">${esc(c.slug||'')}${c.published?' · Publicado':''}</span></td><td>${esc(c.area)}</td><td>${c.lessons}</td><td>${c.students}</td><td><button class="btn btn-sm btn-sec" onclick="showLessons(${c.id})">Clases</button> <button class="btn btn-sm btn-sec" onclick="editFicha(${c.id})">Ficha</button> <button class="btn btn-sm danger" onclick="del('courses',${c.id})">Eliminar</button></td></tr>`).join('')}</table>
  <div id="lessons"></div>
- <h3>Nuevo curso</h3><form class="f" id="fc"><label>Título<input name="title" required></label><label>Área<select name="area"><option>Tributación</option><option>Contabilidad</option><option>Auditoría</option><option>Otro</option></select></label><label class="full">Descripción<textarea name="description"></textarea></label><div><button class="btn btn-aula">Crear curso</button></div></form>
+ <h3>Nuevo curso</h3><form class="f" id="fc"><label>Título<input name="title" required></label><label>Área<select name="area"><option>Tributación</option><option>Contabilidad</option><option>Auditoría</option><option>Otro</option></select></label><label>Precio USD<input name="price" type="number" min="0" step="0.01" value="0"></label><label>Slug<input name="slug" placeholder="se genera del título"></label><label class="full">Descripción corta<input name="short_description"></label><label class="full">Descripción<textarea name="description"></textarea></label><label class="full"><input type="checkbox" name="published"> Publicado en el catálogo</label><div><button class="btn btn-aula">Crear curso</button></div></form>
  <h3>Nueva clase</h3><form class="f" id="fl"><label>Curso<select name="course_id">${opts}</select></label><label>Título<input name="title" required></label><label>Enlace de video (YouTube, Vimeo, Drive)<input name="video_url" placeholder="https://..."></label><label>Enlace de material (PDF, Drive…)<input name="material_url" placeholder="https://..."></label><label>Orden<input name="position" type="number" value="1"></label><label class="full">Contenido<textarea name="content" rows="4"></textarea></label><div><button class="btn btn-aula">Agregar clase</button></div></form>
  <hr><h2 class="t">Estudiantes</h2><table class="t"><tr><th>Nombre</th><th>Usuario</th><th>Código de acceso</th><th>Cursos</th><th></th></tr>
  ${students.map(s=>`<tr><td>${esc(s.name)}<br><span class="small">${esc(s.email)}</span></td><td>${esc(s.username||'—')}</td><td><b>${esc(s.access_code||'—')}</b><br><button class="btn btn-sm btn-sec" onclick="gen(${s.id})">Generar código</button></td>
@@ -22,6 +22,33 @@ function render(){const opts=courses.map(c=>`<option value="${c.id}">${esc(c.tit
  <hr><h3>Cambiar mi contraseña de administrador</h3><form class="f" id="fp"><label>Nueva contraseña (mín. 8)<input name="password" type="password" required minlength="8"></label><div><button class="btn btn-aula">Guardar</button></div></form>`;
  const sub=(id,url,after)=>document.getElementById(id).onsubmit=async e=>{e.preventDefault();try{await api(url,{body:val(e.target)});after?after():load()}catch(x){alert(x.message)}};
  sub('fc','/api/admin/courses');sub('fl','/api/admin/lessons');sub('fs','/api/admin/students');sub('fe','/api/admin/enroll');sub('fp','/api/admin/password',()=>alert('Contraseña actualizada'))}
+async function editFicha(id){const c=await api('/api/admin/courses/'+id);
+ lessons.innerHTML=`<h3>Ficha: ${esc(c.title)}</h3><form class="f" id="ficha">
+ <label>Título<input name="title" value="${esc(c.title)}" required></label>
+ <label>Área<input name="area" value="${esc(c.area||'')}"></label>
+ <label>Precio USD<input name="price" type="number" min="0" step="0.01" value="${esc(c.price)}"></label>
+ <label>Slug<input name="slug" value="${esc(c.slug||'')}"></label>
+ <label class="full">Descripción corta<textarea name="short_description" rows="2">${esc(c.short_description||'')}</textarea></label>
+ <label class="full">Descripción<textarea name="description" rows="3">${esc(c.description||'')}</textarea></label>
+ <label class="full">Temario<textarea name="temario" rows="6">${esc(c.temario||'')}</textarea></label>
+ <label class="full">Tareas (markdown)<textarea name="tareas" rows="6">${esc(c.tareas||'')}</textarea></label>
+ <label class="full"><input type="checkbox" name="published" ${c.published?'checked':''}> Publicado en /cursos</label>
+ <div><button class="btn btn-aula">Guardar ficha</button></div></form>
+ <h3>Portada</h3>${c.cover?`<p><img class="cover" src="${esc(c.cover)}" alt=""></p>`:'<p class="small">Sin imagen. La tarjeta usa una imagen de clase si existe.</p>'}
+ <form id="portada"><input name="file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required> <button class="btn btn-sm btn-aula">Subir portada</button></form>
+ <h3>Evaluación</h3><p class="small">JSON: [{"pregunta":"...","opciones":["A","B"],"correcta":0}]. Nota mínima 70 si no indica pass_mark.</p>
+ <form id="quizJson"><label class="full">JSON<textarea name="quiz" rows="8">${esc(c.quiz?JSON.stringify({pass_mark:c.quiz.pass_mark,questions:c.quiz.questions},null,2):'')}</textarea></label>
+ <label class="full">O un archivo .json<input name="file" type="file" accept="application/json,.json"></label>
+ <div><button class="btn btn-sm btn-aula">Guardar evaluación</button></div></form>
+ <h3>Entregas de tareas</h3>${(c.entregas||[]).map(t=>`<p><a href="/api/admin/entregas/${t.id}">${esc(t.original_name||'Archivo')}</a> · ${esc(t.name||'')} <span class="small">${esc(t.created_at||'')}</span></p>`).join('')||'<p class="small">Sin entregas.</p>'}`;
+ document.getElementById('ficha').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);
+  const body={title:fd.get('title'),area:fd.get('area'),price:Number(fd.get('price')),slug:fd.get('slug'),short_description:fd.get('short_description'),description:fd.get('description'),temario:fd.get('temario'),tareas:fd.get('tareas'),published:fd.get('published')==='on'};
+  try{await api('/api/admin/courses/'+id,{method:'PATCH',body});load()}catch(err){alert(err.message)}};
+ document.getElementById('portada').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/admin/courses/'+id+'/portada',{method:'POST',body:new FormData(e.target)});const d=await r.json().catch(()=>({}));if(!r.ok)return alert(d.error||'No se subió');editFicha(id)};
+ document.getElementById('quizJson').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const file=fd.get('file');
+  try{if(file&&file.size){const r=await fetch('/api/admin/courses/'+id+'/quiz',{method:'POST',body:fd});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'No se guardó')}
+  else{const raw=String(fd.get('quiz')||'').trim();if(!raw)return alert('Pegue el JSON o elija un archivo.');await api('/api/admin/courses/'+id+'/quiz',{method:'PUT',body:JSON.parse(raw)})}
+  editFicha(id)}catch(err){alert(err.message)}};}
 async function showLessons(id){const ls=await api(`/api/admin/courses/${id}/lessons`);
  lessons.innerHTML=`<h3>Clases de: ${esc(courses.find(c=>c.id==id).title)}</h3>`+(ls.map(l=>`<div class="lesson"><b>${l.position}. ${esc(l.title)}</b><div class="small">${esc(l.video_url||'Sin enlace de video en la clase')}</div>
  <div class="small">${(l.files||[]).map(f=>`${esc(f.kind)} · ${esc(f.title)} <button class="btn btn-sm danger" onclick="delFile(${f.id},${id})">Quitar</button>`).join('<br>')||'Sin PDF, MP4 ni video adicional.'}</div>

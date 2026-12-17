@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { initSchema, mountIgualdad } = require('./lib/igualdad');
 const { attachLessonFiles, removeLessonDisk, mountLessonFiles } = require('./lib/lesson-files');
+const { ensureCatalog, insertCourse, removeCourseExtras, mountCatalog, studentExtras } = require('./lib/catalog');
 
 const PORT = process.env.PORT || 3000;
 const db = new Database(process.env.DB_PATH || path.join(__dirname, 'data.db'));
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, course_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS enrollments(user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE, PRIMARY KEY(user_id, course_id));
 `);
 initSchema(db);
+ensureCatalog(db);
 
 // ---------- Seed ----------
 if (!db.prepare("SELECT 1 FROM users WHERE role='admin'").get()) {
@@ -44,7 +46,7 @@ if (!db.prepare("SELECT 1 FROM users WHERE role='admin'").get()) {
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(session({
   secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   resave: false, saveUninitialized: false,
@@ -125,15 +127,20 @@ app.get('/api/my/courses/:id', auth, (req, res) => {
   const course = db.prepare('SELECT * FROM courses WHERE id=?').get(id);
   if (!course) return res.status(404).json({ error: 'No encontrado' });
   course.lessons = attachLessonFiles(db, db.prepare('SELECT * FROM lessons WHERE course_id=? ORDER BY position,id').all(id));
+  Object.assign(course, studentExtras(db, req.user, course));
   res.json(course);
 });
 
 // ---------- Admin ----------
 const A = express.Router(); A.use(admin);
 A.get('/courses', (q, r) => r.json(db.prepare('SELECT c.*,(SELECT COUNT(*) FROM lessons WHERE course_id=c.id) lessons,(SELECT COUNT(*) FROM enrollments WHERE course_id=c.id) students FROM courses c ORDER BY id').all()));
-A.post('/courses', (q, r) => { const { title, area, description } = q.body; if (!title) return r.status(400).json({ error: 'Título requerido' });
-  r.json({ id: db.prepare('INSERT INTO courses(title,area,description) VALUES(?,?,?)').run(title, area || '', description || '').lastInsertRowid }); });
+A.post('/courses', (q, r) => {
+  const result = insertCourse(db, q.body || {});
+  if (result.error) return r.status(400).json({ error: result.error });
+  r.json({ id: result.id });
+});
 A.delete('/courses/:id', (q, r) => {
+  removeCourseExtras(db, +q.params.id);
   db.prepare('SELECT id FROM lessons WHERE course_id=?').all(+q.params.id).forEach(l => removeLessonDisk(db, l.id));
   db.prepare('DELETE FROM courses WHERE id=?').run(+q.params.id); r.json({ ok: true });
 });
@@ -155,7 +162,12 @@ A.post('/unenroll', (q, r) => { db.prepare('DELETE FROM enrollments WHERE user_i
 A.post('/password', (q, r) => { if (!q.body.password || q.body.password.length < 8) return r.status(400).json({ error: 'Mínimo 8 caracteres' });
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(q.body.password, 10), q.user.id); r.json({ ok: true }); });
 mountLessonFiles(A, app, db, auth);
+mountCatalog(app, A, db, auth);
 app.use('/api/admin', A);
+app.get('/cursos/:slug', (req, res, next) => {
+  if (req.params.slug.includes('.')) return next();
+  res.sendFile(path.join(__dirname, 'public', 'cursos.html'));
+});
 mountIgualdad(app, db, admin);
 
 app.listen(PORT, () => console.log(`Consultoría Sánchez en http://localhost:${PORT}`));
