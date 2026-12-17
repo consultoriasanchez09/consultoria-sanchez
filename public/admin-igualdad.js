@@ -5,15 +5,37 @@ async function igualdadAdmin(root) {
   let companies = [];
   let data = null;
   let flash = '';
+  let creating = false;
   let companyId = Number(sessionStorage.getItem('igCompany') || 0);
+
+  function empresaInicial(list) {
+    const conPersonal = list.filter(c => Number(c.trabajadores) > 0);
+    if (conPersonal.length) return conPersonal.reduce((a, b) => (a.id > b.id ? a : b)).id;
+    return list[0]?.id || 0;
+  }
 
   async function reload(id, keepFlash) {
     if (!keepFlash) flash = '';
     companies = await api('/api/admin/igualdad/companies');
-    if (id) companyId = id;
-    if (companyId && !companies.some(c => c.id === companyId)) companyId = companies[0]?.id || 0;
-    sessionStorage.setItem('igCompany', String(companyId || ''));
+    if (id) {
+      creating = false;
+      companyId = id;
+    } else if (creating) {
+      companyId = 0;
+    } else if (!companyId || !companies.some(c => c.id === companyId)) {
+      companyId = empresaInicial(companies);
+    }
+    if (creating || !companyId) sessionStorage.removeItem('igCompany');
+    else sessionStorage.setItem('igCompany', String(companyId));
     data = companyId ? await api('/api/admin/igualdad/companies/' + companyId) : null;
+    draw();
+  }
+
+  function nuevaEmpresa() {
+    creating = true;
+    companyId = 0;
+    data = null;
+    sessionStorage.removeItem('igCompany');
     draw();
   }
 
@@ -22,16 +44,17 @@ async function igualdadAdmin(root) {
     root.innerHTML = `<h2 class="t">Igualdad Salarial · 40 horas</h2>
     <p class="small">Curso de Consultoría Sánchez, actualizado a 2026. El Excel ordena horas, evaluaciones y acciones del Art. 4. El reporte oficial se carga en el SUT: acciones de 2025 hasta el 30 de noviembre de 2026 (MDT-2025-185); acciones de 2026 en enero de 2027 (Art. 5 del MDT-2025-006). La sensibilización no reemplaza las 40 horas ni el Plan de Igualdad de quienes tienen 50 o más trabajadores (plazo de registro 31 de diciembre de 2026, MDT-2025-184).</p>
     ${flash ? `<p class="ok-pill">${esc(flash)}</p>` : ''}
-    <form class="f" id="pick"><label>Empresa<select name="id"><option value="">— Nueva —</option>${opts}</select></label></form>
+    <form class="f" id="pick"><label>Empresa<select name="id"><option value="">— Nueva —</option>${opts}</select></label><div style="align-self:end"><button type="button" class="btn btn-sec" id="nuevaEmp" style="border:1px solid #cdd6e0;margin-bottom:12px">Nueva empresa</button></div></form>
     ${companyForm()}
+    ${!data && companies.length ? '<p>Está creando una empresa nueva. Las empresas ya registradas siguen en la lista.</p>' : ''}
     ${loteForm()}
-    ${data ? dashboard() : '<p>Cree la primera empresa para registrar trabajadores y horas.</p>'}`;
+    ${data ? dashboard() : (companies.length ? '' : '<p>Cree la primera empresa para registrar trabajadores y horas.</p>')}`;
     bind();
   }
 
   function companyForm() {
     const c = data?.company;
-    return `<h3>${c ? 'Datos de la empresa' : 'Nueva empresa'}</h3><form class="f" id="emp">
+    return `<h3>${c ? 'Editando: ' + esc(c.razon_social) : 'Nueva empresa'}</h3><form class="f" id="emp">
       <label>Razón social<input name="razon_social" required value="${esc(c?.razon_social || '')}"></label>
       <label>RUC (13 dígitos)<input name="ruc" required inputmode="numeric" maxlength="13" value="${esc(c?.ruc || '')}"></label>
       <label class="full">Representante legal<input name="representante_legal" required value="${esc(c?.representante_legal || '')}"></label>
@@ -72,6 +95,20 @@ async function igualdadAdmin(root) {
     });
   }
 
+  function workerLink(w) {
+    const url = location.origin + '/igualdad/' + w.token;
+    return `<a class="person-link" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}"><span class="person-host">${esc(location.origin)}/igualdad/</span><wbr><span class="person-token">${esc(w.token)}</span></a>`;
+  }
+
+  function fraseCertificados(workers) {
+    const list = workers || [];
+    const emitidos = list.filter(w => w.certificado).length;
+    const total = list.length;
+    const cert = emitidos === 1 ? '1 certificado emitido' : emitidos + ' certificados emitidos';
+    const gente = total === 1 ? '1 trabajador' : total + ' trabajadores';
+    return `Incluye ${cert} de ${gente}.`;
+  }
+
   function dashboard() {
     const k = data.kpi;
     return `<div class="kpis">
@@ -85,7 +122,7 @@ async function igualdadAdmin(root) {
     <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/solucionario" target="_blank">Solucionario HTML</a>
     <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/solucionario.pdf">Solucionario PDF</a></p>
     <h3>Documentos de la empresa</h3>
-    <p class="small">Afiches, política, acta, encuesta, instructivo y reporte, con la razón social, el RUC, el representante legal, la dirección, la ciudad, la actividad y el personal de esta empresa.</p>
+    <p class="small">Afiches, política, acta, encuesta, instructivo y reporte, con la razón social, el RUC, el representante legal, la dirección, la ciudad, la actividad y el personal de esta empresa. El manual del curso y el kit de sensibilización se entregan en este mismo kit y no salen en el enlace del trabajador.</p>
     <p>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/afiche-valor">Afiche · Igual valor</a>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/afiche-denuncia">Afiche · Canal de denuncia</a>
@@ -95,39 +132,70 @@ async function igualdadAdmin(root) {
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/encuesta">Encuesta de clima</a>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/instructivo">Instructivo Art. 4</a>
       <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/reporte">Reporte Excel</a>
+      <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/manual-curso">Manual del curso (PDF)</a>
+      <a class="btn btn-sm btn-sec" href="/api/admin/igualdad/companies/${companyId}/documentos/kit-sut">Kit SUT (PDF)</a>
       <a class="btn btn-sm btn-aula" href="/api/admin/igualdad/companies/${companyId}/documentos.zip">Descargar todo (ZIP)</a>
     </p>
-    <h3>Trabajadores</h3><div class="table-wrap"><table class="t"><tr><th>Trabajador</th><th>Cargo</th><th>Lecturas (h)</th><th>Tareas (h)</th><th>Evaluaciones (h)</th><th>Total (h)</th><th>Avance</th><th></th></tr>
-    ${data.workers.map(w => `<tr><td>${esc(w.nombre)}${w.directivo ? ' <span class="pill">Directivo</span>' : ''}<br><span class="small">${esc(w.cedula)}</span>${w.certificado ? `<br><span class="small">Cert. ${esc(w.certificado)} · Período ${esc(w.periodo || '')}</span><form data-cert="${w.id}"><input type="date" name="fechaAprobacion" value="${esc(w.fechaAprobacion || '')}" title="Fecha de aprobación"><input type="date" name="fechaEmision" value="${esc(w.fechaEmision || '')}" title="Fecha de emisión"><button class="btn btn-sm btn-sec">Fechas</button></form>` : ''}</td><td>${esc(w.cargo)}</td><td>${w.lecturas}</td><td>${w.tareas}</td><td>${w.evaluaciones}</td><td><b>${w.total}</b></td><td style="min-width:110px"><div class="bar"><i style="width:${w.avance}%"></i></div><span class="small">${w.avance} %</span></td><td><button class="btn btn-sm btn-sec" data-copy="${w.token}">Copiar link</button> <button class="btn btn-sm danger" data-delw="${w.id}">Eliminar</button></td></tr>`).join('') || '<tr><td colspan="8">Sin trabajadores</td></tr>'}
+    <p class="small">${fraseCertificados(data.workers)}</p>
+    <h3>Trabajadores</h3>
+    <p><a class="btn btn-sm btn-aula" href="/api/admin/igualdad/companies/${companyId}/enlaces.xlsx">Descargar enlaces (Excel)</a></p><div class="table-wrap"><table class="t"><tr><th>Trabajador</th><th>Cargo</th><th>Lecturas (h)</th><th>Tareas (h)</th><th>Evaluaciones (h)</th><th>Total (h)</th><th>Avance</th><th></th></tr>
+    ${data.workers.map(w => `<tr><td>${esc(w.nombre)}${w.directivo ? ' <span class="pill">Directivo</span>' : ''}<br><span class="small">${esc(w.cedula)}</span>${w.certificado ? `<br><span class="small">Cert. ${esc(w.certificado)} · Período ${esc(w.periodo || '')}</span><form data-cert="${w.id}"><input type="date" name="fechaAprobacion" value="${esc(w.fechaAprobacion || '')}" title="Fecha de aprobación"><input type="date" name="fechaEmision" value="${esc(w.fechaEmision || '')}" title="Fecha de emisión"><button class="btn btn-sm btn-sec">Fechas</button></form>` : ''}</td><td>${esc(w.cargo)}</td><td>${w.lecturas}</td><td>${w.tareas}</td><td>${w.evaluaciones}</td><td><b>${w.total}</b></td><td style="min-width:110px"><div class="bar"><i style="width:${w.avance}%"></i></div><span class="small">${w.avance} %</span></td><td><button class="btn btn-sm danger" data-delw="${w.id}">Eliminar</button></td></tr><tr><td class="worker-url" colspan="8">${workerLink(w)} <button class="btn btn-sm btn-sec" data-copy="${esc(w.token)}">Copiar link</button></td></tr>`).join('') || '<tr><td colspan="8">Sin trabajadores</td></tr>'}
     </table></div>
     <h3>Agregar trabajador</h3><form class="f" id="nw"><label>Nombre<input name="nombre" required></label><label>Cédula<input name="cedula" required inputmode="numeric" maxlength="10"></label><label>Cargo<input name="cargo" required></label><label><input type="checkbox" name="directivo"> Directivo/Rep. legal</label><div><button class="btn btn-aula">Agregar</button></div></form>
     <h3>Importar Excel o CSV</h3><p class="small"><a href="/api/admin/igualdad/plantilla.xlsx">Descargar plantilla Excel</a> · <a href="/api/admin/igualdad/plantilla.csv">Descargar plantilla CSV</a>. Columnas: nombre, cedula, cargo, directivo. Borre la fila de ejemplo.</p>
     <form id="imp"><input type="file" name="archivo" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required> <button class="btn btn-sm btn-aula">Importar</button><p id="impMsg" class="small"></p></form>
     <h3>Entregas por revisar</h3>${data.queue.length ? data.queue.map(q => `<div class="lesson"><b>${esc(q.nombre)}</b> · ${esc(q.cedula)} · ${esc(q.modulo)} · ${esc(q.tipo)}<p class="small">${esc(q.submitted_at || '')}</p>${q.answer ? `<p style="white-space:pre-line">${esc(q.answer)}</p>` : '<p class="small">Lectura marcada como entregada.</p>'}<form data-rev="${q.id}" class="f"><label class="full">Comentario<input name="comment" placeholder="Obligatorio si rechaza"></label><div><button class="btn btn-sm btn-aula" name="status" value="approved">Aprobar</button> <button class="btn btn-sm danger" name="status" value="rejected">Rechazar</button></div></form></div>`).join('') : '<p>No hay entregas pendientes.</p>'}
     <h3>Evaluaciones</h3><div class="table-wrap"><table class="t"><tr><th>Trabajador</th><th>Evaluación</th><th>Nota %</th><th>Intentos</th><th>Estado</th><th>Recalificar</th></tr>
-    ${data.evaluaciones.map(r => `<tr><td>${esc(r.nombre)}<br><span class="small">${esc(r.cedula)}</span></td><td>${esc(r.evaluacion)}</td><td>${r.nota == null ? '—' : r.nota}</td><td>${r.intentos}</td><td>${esc(r.estado)}</td><td><form data-re="${r.worker_id}" data-key="${esc(r.eval_key)}" class="f"><input name="score" type="number" min="0" max="100" placeholder="Nota" style="margin:0"><label><input type="checkbox" name="passed"> Aprobada</label><input name="comment" placeholder="Comentario"><button class="btn btn-sm btn-sec">Guardar</button></form></td></tr>`).join('')}
+    ${data.evaluaciones.map(r => `<tr><td>${esc(r.nombre)}<br><span class="small">${esc(r.cedula)}</span></td><td>${esc(r.evaluacion)}</td><td>${r.nota == null ? '—' : r.nota}</td><td>${esc(r.intentos)}${(r.oportunidades || []).map(o => `<br><span class="small">Oportunidad ${o.round} · ${esc(o.fecha)}</span>`).join('')}</td><td>${esc(r.estado)}${r.comment ? `<br><span class="small">${esc(r.comment)}</span>` : ''}</td><td><form data-re="${r.worker_id}" data-key="${esc(r.eval_key)}" class="f"><input name="score" type="number" min="0" max="100" placeholder="Nota" style="margin:0"><label><input type="checkbox" name="passed"> Aprobada</label><input name="comment" placeholder="Comentario"><button class="btn btn-sm btn-sec">Guardar</button></form>${r.puedeOtra ? `<button type="button" class="btn btn-sm btn-aula" data-otra="${r.worker_id}" data-okey="${esc(r.eval_key)}">Dar otra oportunidad</button>` : ''}</td></tr>`).join('')}
     </table></div>
     <h3>Acciones Art. 4</h3><p class="small">Registre solo acciones reales de sensibilización sobre el valor de los trabajos, con fecha y participantes identificables. En el SUT, lo hecho en 2025 se reporta hasta el 30 de noviembre de 2026 (MDT-2025-185) y lo hecho en 2026 se reporta en enero de 2027. El eje de sensibilización es distinto de los cuatro ejes de las 40 horas.</p><form class="f" id="acc"><label>Fecha<input type="date" name="fecha" required></label><label>Tipo<select name="tipo">${TIPOS.map(t => `<option>${esc(t)}</option>`).join('')}</select></label><label class="full">Descripción / evidencia<textarea name="descripcion" required></textarea></label><label class="full">Participantes<input name="participantes" placeholder="Todo el personal, turno A…"></label><div><button class="btn btn-aula">Registrar acción</button></div></form>
     <ul>${data.acciones.map(a => `<li><b>${esc(a.fecha)}</b> · ${esc(a.tipo)} — ${esc(a.descripcion)} <span class="small">${esc(a.participantes || '')}</span> <button class="btn btn-sm danger" data-dela="${a.id}">Eliminar</button></li>`).join('') || '<li>Sin acciones registradas.</li>'}</ul>
-    <h3>Materiales del módulo</h3><p class="small">El manual del curso y el kit de sensibilización ya aparecen en la lectura de cada módulo. Un video magistral se muestra si el servidor tiene IGUALDAD_VIDEO_M1, IGUALDAD_VIDEO_M2, IGUALDAD_VIDEO_M3 o IGUALDAD_VIDEO_M4, o si adjunta aquí un enlace https de YouTube, Vimeo o Drive. Los archivos adicionales se suman sin repetir la misma dirección. La persona los ve cuando la actividad está desbloqueada.</p>
+    <h3>Materiales del módulo</h3><p class="small">El manual y el kit de sensibilización se descargan en Documentos de la empresa; el enlace del trabajador no los muestra. El video del módulo (MP4 subido a la lectura, enlace https, o IGUALDAD_VIDEO_M1 a IGUALDAD_VIDEO_M4) aparece cuando esa actividad está desbloqueada. El módulo siguiente sigue cerrado hasta aprobar la evaluación anterior.</p>
     <form class="f" id="mat"><label>Módulo<select name="module_key">${MODS.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}</select></label><label>Actividad<select name="activity"><option value="lectura">Lectura</option><option value="taller">Taller</option><option value="evaluacion">Evaluación</option><option value="prueba">Prueba final</option></select></label><label>Tipo<select name="kind"><option value="video">Video (enlace)</option><option value="pdf">PDF</option><option value="mp4">MP4</option></select></label><label>Título<input name="title"></label><label class="full">Enlace https<input name="url" placeholder="https://"></label><label class="full">Archivo<input name="file" type="file" accept=".pdf,.mp4,application/pdf,video/mp4"></label><div><button class="btn btn-aula">Adjuntar</button></div></form>
     <ul>${(data.materiales || []).map(f => `<li>${esc(f.module_key)} · ${esc(f.activity)} · ${esc(f.kind)} · ${esc(f.title || f.original_name || f.url)} <button class="btn btn-sm danger" data-delm="${f.id}">Eliminar</button></li>`).join('') || '<li>Sin materiales.</li>'}</ul>`;
   }
 
   function bind() {
     const pick = root.querySelector('#pick select');
-    if (pick) pick.onchange = () => reload(Number(pick.value) || 0);
+    if (pick) pick.onchange = () => {
+      const id = Number(pick.value) || 0;
+      if (!id) return nuevaEmpresa();
+      reload(id);
+    };
+    const nueva = root.querySelector('#nuevaEmp');
+    if (nueva) nueva.onclick = () => nuevaEmpresa();
     root.querySelector('#emp').onsubmit = async e => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const body = { razon_social: fd.get('razon_social'), ruc: fd.get('ruc'), representante_legal: fd.get('representante_legal'), direccion: fd.get('direccion'), ciudad: fd.get('ciudad'), actividad: fd.get('actividad'), auto_approve: fd.get('auto_approve') === 'on', periodo: Number(fd.get('periodo')), cert_fecha: fd.get('cert_fecha') };
       try {
-        if (data) { await api('/api/admin/igualdad/companies/' + companyId, { method: 'PATCH', body }); reload(companyId); }
-        else { const r = await api('/api/admin/igualdad/companies', { body }); reload(r.id); }
+        if (data) {
+          const nuevo = String(body.ruc || '').replace(/\D/g, '');
+          const actual = String(data.company.ruc || '').replace(/\D/g, '');
+          if (nuevo !== actual) {
+            const seguir = confirm(`El RUC cambió. Se creará una empresa nueva con el RUC ${nuevo}. ${data.company.razon_social} y sus trabajadores quedan igual. ¿Continuar?`);
+            if (!seguir) { draw(); return; }
+            const r = await api('/api/admin/igualdad/companies', { body });
+            reload(r.id);
+            return;
+          }
+          await api('/api/admin/igualdad/companies/' + companyId, { method: 'PATCH', body });
+          reload(companyId);
+        } else {
+          const r = await api('/api/admin/igualdad/companies', { body });
+          reload(r.id);
+        }
       } catch (err) { alert(err.message); }
     };
     const delEmp = root.querySelector('#delEmp');
-    if (delEmp) delEmp.onclick = async () => { if (!confirm('¿Eliminar la empresa y sus trabajadores?')) return; await api('/api/admin/igualdad/companies/' + companyId, { method: 'DELETE' }); companyId = 0; reload(0); };
+    if (delEmp) delEmp.onclick = async () => {
+      if (!confirm('¿Eliminar la empresa y sus trabajadores?')) return;
+      await api('/api/admin/igualdad/companies/' + companyId, { method: 'DELETE' });
+      creating = false;
+      companyId = 0;
+      sessionStorage.removeItem('igCompany');
+      reload(0);
+    };
     root.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
       const url = location.origin + '/igualdad/' + b.dataset.copy;
       try { await navigator.clipboard.writeText(url); } catch { prompt('Copie el enlace', url); return; }
@@ -158,6 +226,13 @@ async function igualdadAdmin(root) {
       const status = e.submitter?.value;
       try { await api('/api/admin/igualdad/submissions/' + f.dataset.rev + '/revisar', { body: { status, comment: new FormData(f).get('comment') } }); reload(companyId); }
       catch (err) { alert(err.message); }
+    });
+    root.querySelectorAll('[data-otra]').forEach(b => b.onclick = async () => {
+      if (!confirm('¿Dar otra oportunidad? Los intentos anteriores quedan registrados y esta persona tendrá 3 intentos nuevos.')) return;
+      try {
+        await api('/api/admin/igualdad/workers/' + b.dataset.otra + '/oportunidad', { body: { eval_key: b.dataset.okey } });
+        reload(companyId);
+      } catch (err) { alert(err.message); }
     });
     root.querySelectorAll('[data-re]').forEach(f => f.onsubmit = async e => {
       e.preventDefault();

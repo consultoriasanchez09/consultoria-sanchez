@@ -107,12 +107,31 @@ async function main() {
   const imp = await admin('/api/admin/igualdad/companies/' + companyId + '/import', { body: fd });
   check('importa una fila y reporta la cédula mala', imp.status === 200 && imp.json.created === 1 && imp.json.errors.length === 1, JSON.stringify(imp.json));
 
+  const dup = await admin('/api/admin/igualdad/companies', { body: { razon_social: 'Otra Empresa Distinta', ruc: '1791234567001', representante_legal: 'Alguien Más' } });
+  check('RUC repetido no crea otra empresa', dup.status === 400 && dup.json.error === 'Ya existe una empresa con ese RUC', JSON.stringify(dup.json));
+  const move = await admin('/api/admin/igualdad/companies/' + companyId, { method: 'PATCH', body: { razon_social: 'Empresa Ajena', ruc: '0999999999001', representante_legal: 'Otra Persona' } });
+  check('no cambia el RUC si hay trabajadores', move.status === 400 && move.json.error === 'No se puede cambiar el RUC de una empresa que tiene trabajadores. Cree una empresa nueva; esta y su personal no se modifican.', JSON.stringify(move.json));
+  const intacta = await admin('/api/admin/igualdad/companies/' + companyId);
+  check('la empresa y sus trabajadores siguen', intacta.json.company.ruc === '1791234567001' && intacta.json.company.razon_social.includes('Alimentos') && intacta.json.workers.length === 2);
+  const vacia = await admin('/api/admin/igualdad/companies', { body: { razon_social: 'Sin Personal Cía.', ruc: '0998888888001', representante_legal: 'Ana López' } });
+  const corregida = await admin('/api/admin/igualdad/companies/' + vacia.json.id, { method: 'PATCH', body: { ruc: '0998888888002' } });
+  check('sin trabajadores se puede corregir el RUC', vacia.status === 200 && corregida.status === 200);
+  const choque = await admin('/api/admin/igualdad/companies/' + vacia.json.id, { method: 'PATCH', body: { ruc: '1791234567001' } });
+  check('no copia el RUC de otra empresa', choque.status === 400 && choque.json.error === 'Ya existe una empresa con ese RUC');
+  const lista = await admin('/api/admin/igualdad/companies');
+  check('la lista cuenta trabajadores', lista.json.find(c => c.id === companyId).trabajadores === 2 && lista.json.find(c => c.id === vacia.json.id).trabajadores === 0);
+  await admin('/api/admin/igualdad/companies/' + vacia.json.id, { method: 'DELETE' });
+
   let dash = await admin('/api/admin/igualdad/companies/' + companyId);
   check('sede y actividad', dash.json.company.ciudad === 'Quito' && dash.json.company.direccion.includes('Amazonas') && dash.json.company.actividad.includes('alimenticios'));
   check('kpi trabajadores 2', dash.json.kpi.trabajadores === 2);
   check('kpi directivos 0/1', dash.json.kpi.directivos === '0/1', dash.json.kpi.directivos);
   const pedro = dash.json.workers.find(x => x.cedula === '1710034065');
   check('enlace personal', pedro && pedro.token.length > 20);
+  const zipTemprano = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos.zip');
+  const zipTempranoPack = await JSZip.loadAsync(zipTemprano.buf);
+  const zipTempranoNames = Object.keys(zipTempranoPack.files).filter(n => !zipTempranoPack.files[n].dir);
+  check('sin certificados el ZIP no cambia', zipTemprano.status === 200 && zipTempranoNames.length === 10 && zipTempranoNames.every(n => !n.startsWith('Certificados/')), zipTempranoNames.join(','));
 
   const pub = client();
   let st = await pub('/api/igualdad/' + pedro.token);
@@ -148,6 +167,7 @@ async function main() {
   const right = content.modules[0].questions.map(q => q.answer);
   st = await pub('/api/igualdad/' + pedro.token + '/evaluacion/m1', { body: { answers: right } });
   check('evaluación aprobada 100 y abre m2', st.json.modules[0].evaluacion.passed && st.json.modules[0].evaluacion.score === 100 && st.json.modules[1].unlocked && st.json.hours.total === 8.5, JSON.stringify(st.json.hours));
+  check('la aprobación automática muestra Aprobado', st.json.modules[0].evaluacion.estado === 'Aprobado' && st.json.modules[0].evaluacion.comment === 'Aprobado' && st.json.modules[0].evaluacion.intentosTexto === '2/3');
   const noCert = await pub('/api/igualdad/' + pedro.token + '/certificado.pdf');
   check('sin certificado con un solo módulo', noCert.status === 403);
 
@@ -222,6 +242,7 @@ async function main() {
   const pantalla = await fetch(BASE + '/igualdad.js');
   const pantallaText = await pantalla.text();
   check('certificado en pantalla sin QR', pantalla.status === 200 && pantallaText.includes('diploma-code') && pantallaText.includes('cert-sign') && !pantallaText.includes('qr.png') && !pantallaText.includes('diploma-qr'));
+  check('el enlace del trabajador no ofrece el manual ni el kit', !pantallaText.includes('Manual_Curso_40h') && !pantallaText.includes('Kit_SUT') && !pantallaText.includes('Manual completo del curso') && !pantallaText.includes('Kit SUT de sensibilización'));
   const qr = await pub('/api/verificar/' + code + '/qr.png');
   check('la ruta de verificación sigue disponible', qr.status === 200 && qr.buf.slice(0, 8).toString('hex') === '89504e470d0a1a0a');
 
@@ -242,6 +263,32 @@ async function main() {
   const empRows = [];
   wb.getWorksheet('Empresa').eachRow(r => empRows.push(r.getCell(2).text));
   check('Excel trae la razón social', empRows.some(t => String(t).includes('Alimentos Andinos')));
+  const enlaces = await admin('/api/admin/igualdad/companies/' + companyId + '/enlaces.xlsx');
+  const enlacesWb = new ExcelJS.Workbook();
+  await enlacesWb.xlsx.load(enlaces.buf);
+  const hoja = enlacesWb.worksheets[0];
+  const luisLink = [];
+  hoja.eachRow(r => {
+    if (String(r.getCell(4).text) === '0926687856') luisLink.push(r);
+  });
+  const pedroLink = [];
+  hoja.eachRow(r => {
+    if (String(r.getCell(4).text) === '1710034065') pedroLink.push(r);
+  });
+  const pedroUrl = BASE + '/igualdad/' + pedro.token;
+  const pedroCell = pedroLink[0] && pedroLink[0].getCell(5);
+  const pedroHref = pedroCell && pedroCell.value && (pedroCell.value.hyperlink || pedroCell.hyperlink);
+  check('Excel de enlaces con una hoja', enlaces.status === 200
+    && (enlaces.headers.get('content-disposition') || '').includes('Enlaces_Trabajadores_1791234567001.xlsx')
+    && enlacesWb.worksheets.length === 1
+    && hoja.getCell('A1').text.includes('Alimentos Andinos') && hoja.getCell('A1').font.bold
+    && hoja.getCell('A2').text === 'RUC: 1791234567001' && hoja.getCell('A2').font.bold
+    && hoja.getCell('A3').text === 'Capacitación Igualdad Salarial · 40 horas · Consultoría Sánchez'
+    && ['N°', 'Apellidos y nombres', 'Cargo', 'Cédula', 'Enlace personal'].every((h, i) => hoja.getRow(5).getCell(i + 1).text === h)
+    && luisLink.length === 1 && luisLink[0].getCell(4).text === '0926687856' && String(luisLink[0].getCell(4).value) === '0926687856'
+    && pedroLink.length === 1 && pedroCell.text === pedroUrl && pedroHref === pedroUrl
+    && pedroLink[0].getCell(2).text === 'Pedro Prueba' && pedroLink[0].getCell(3).text === 'Supervisor de bodega',
+    JSON.stringify({ href: pedroHref, text: pedroCell && pedroCell.text, ced: luisLink[0] && luisLink[0].getCell(4).value }));
   const sol = await admin('/api/admin/igualdad/solucionario');
   check('solucionario HTML', sol.status === 200 && sol.text.includes('Pautas de corrección'));
   const solPdf = await admin('/api/admin/igualdad/solucionario.pdf');
@@ -257,6 +304,7 @@ async function main() {
   check('las plantillas no traen datos de la empresa de ejemplo', banned.every(s => !kitSrc.includes(s)));
   const anon = client();
   check('documentos exigen sesión', (await anon('/api/admin/igualdad/companies/' + companyId + '/documentos/politica')).status === 401);
+  check('los enlaces exigen sesión', (await anon('/api/admin/igualdad/companies/' + companyId + '/enlaces.xlsx')).status === 401);
   const poster = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos/afiche-valor');
   const posterText = decodePdfText(poster.buf);
   check('afiche PDF con la empresa', poster.status === 200 && poster.buf.slice(0, 4).toString() === '%PDF' && posterText.includes('Alimentos Andinos') && posterText.includes('Quito') && posterText.includes('María Elena') && posterText.includes('IGUAL REMUNERACI') && banned.every(s => !posterText.includes(s)), posterText.slice(0, 240));
@@ -299,10 +347,35 @@ async function main() {
   const zipRes = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos.zip');
   const zip = await JSZip.loadAsync(zipRes.buf);
   const zipNames = Object.keys(zip.files).sort();
-  check('ZIP con los 8 documentos', zipRes.status === 200 && zipNames.length === 8 && zipNames.some(n => n.endsWith('.pdf')) && zipNames.some(n => n.includes('Politica')) && zipNames.some(n => n === 'Reporte_Igualdad_Salarial_1791234567001.xlsx'), zipNames.join(','));
+  const manualName = 'Manual_Curso_40h_Igualdad_Salarial_Consultoria_Sanchez.pdf';
+  const kitName = 'Kit_SUT_Sensibilizacion_Certificado_Consultoria_Sanchez.pdf';
+  const manualDisk = fs.readFileSync(path.join(__dirname, '..', 'public', 'materiales', 'igualdad', manualName));
+  const kitDisk = fs.readFileSync(path.join(__dirname, '..', 'public', 'materiales', 'igualdad', kitName));
+  const manualZip = await zip.file(manualName).async('nodebuffer');
+  const kitZip = await zip.file(kitName).async('nodebuffer');
+  const zipFiles = zipNames.filter(n => !zip.files[n].dir);
+  const pedroCertName = 'Certificados/Certificado_PEDRO_PRUEBA_1710034065.pdf';
+  check('ZIP con los 10 documentos y el certificado de Pedro', zipRes.status === 200 && zipFiles.length === 12 && zipFiles.includes(manualName) && zipFiles.includes(kitName) && zipFiles.includes(pedroCertName) && zipFiles.includes('Certificados/LEEME.txt') && zipFiles.some(n => n.includes('Politica')) && zipFiles.some(n => n === 'Reporte_Igualdad_Salarial_1791234567001.xlsx'), zipFiles.join(','));
+  const leeme = await zip.file('Certificados/LEEME.txt').async('string');
+  check('el aviso lista solo a quien no tiene certificado', leeme.includes('40 horas') && leeme.includes('Luis Pérez') && leeme.includes('0926687856') && !leeme.includes('Pedro') && !leeme.includes('1710034065'));
+  const pedroEnKit = await zip.file(pedroCertName).async('nodebuffer');
+  const pedroPdfPersonal = await pub('/api/igualdad/' + pedro.token + '/certificado.pdf');
+  const textoKit = decodePdfText(pedroEnKit);
+  const textoPersonal = decodePdfText(pedroPdfPersonal.buf);
+  check('el certificado del kit es el mismo PDF del enlace', pedroPdfPersonal.status === 200 && pedroEnKit.slice(0, 4).toString() === '%PDF'
+    && textoKit.slice(0, 700) === textoPersonal.slice(0, 700)
+    && textoKit.includes(back.json.certificado) && textoPersonal.includes(back.json.certificado)
+    && textoKit.includes('Pedro Prueba') && textoKit.includes('Nota final 90') && textoKit.includes('Alimentos Andinos'));
+  check('el ZIP copia el manual y el kit sin modificarlos', manualZip.equals(manualDisk) && kitZip.equals(kitDisk) && manualDisk.subarray(0, 5).toString() === '%PDF-');
+  const manualDoc = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos/manual-curso');
+  const kitDoc = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos/kit-sut');
+  check('admin descarga el manual y el kit', manualDoc.status === 200 && manualDoc.buf.equals(manualDisk) && kitDoc.status === 200 && kitDoc.buf.equals(kitDisk) && (manualDoc.headers.get('content-disposition') || '').includes(manualName));
   const ui = await fetch(BASE + '/admin-igualdad.js');
   const uiText = await ui.text();
-  check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
+  check('la ficha ofrece Documentos de la empresa', uiText.includes('Documentos de la empresa') && uiText.includes('Descargar todo (ZIP)') && uiText.includes('certificados emitidos') && uiText.includes('Descargar enlaces (Excel)') && uiText.includes('enlaces.xlsx') && uiText.includes('documentos/manual-curso') && uiText.includes('documentos/kit-sut') && uiText.includes('name="ciudad"') && uiText.includes('name="actividad"') && uiText.includes('Emitir certificados en lote') && uiText.includes('name="periodo"'));
+  check('el enlace personal es un vínculo y se puede copiar', uiText.includes('class="person-link"') && uiText.includes('person-host') && uiText.includes('person-token') && uiText.includes('target="_blank"') && uiText.includes('Copiar link') && uiText.includes("location.origin + '/igualdad/'"));
+  check('crear y editar empresa están separados', uiText.includes('id="nuevaEmp"') && uiText.includes('Nueva empresa') && uiText.includes('Editando:') && uiText.includes('empresaInicial') && uiText.includes('trabajadores quedan igual'));
+  check('la tabla puede dar otra oportunidad sin marcar Aprobada', uiText.includes('Dar otra oportunidad') && uiText.includes('name="passed"') && !uiText.includes('name="passed" checked'));
   const evalRow = dash.json.evaluaciones.find(r => r.cedula === '1710034065' && r.eval_key === 'final');
   check('tabla de evaluación con recálculo', evalRow && evalRow.estado.includes('recálculo') && evalRow.nota === 90, JSON.stringify(evalRow));
 
@@ -331,6 +404,42 @@ async function main() {
   check('video https', upv.status === 200);
   st = await pub('/api/igualdad/' + pedro.token);
   check('el video aparece en la lectura', st.json.modules[0].lectura.materials.some(f => f.kind === 'video' && f.url.includes('youtube')));
+  const kitTitles = ['Manual completo del curso de 40 horas · Consultoría Sánchez', 'Kit SUT de sensibilización, asistencia y certificado · Consultoría Sánchez'];
+  check('la lectura abierta no muestra el manual ni el kit', st.json.modules[0].unlocked && st.json.modules[0].lectura.materials.every(f => !kitTitles.includes(f.title)));
+  const clip = new FormData();
+  clip.append('module_key', 'm1');
+  clip.append('activity', 'lectura');
+  clip.append('kind', 'mp4');
+  clip.append('title', 'Video del módulo 1');
+  clip.append('file', new Blob([Buffer.from('fake-mp4-m1')], { type: 'video/mp4' }), 'modulo-1.mp4');
+  check('sube MP4 del módulo', (await admin('/api/admin/igualdad/materiales', { body: clip })).status === 200);
+  const clip2 = new FormData();
+  clip2.append('module_key', 'm2');
+  clip2.append('activity', 'lectura');
+  clip2.append('kind', 'mp4');
+  clip2.append('title', 'Video del módulo 2');
+  clip2.append('file', new Blob([Buffer.from('fake-mp4-m2')], { type: 'video/mp4' }), 'modulo-2.mp4');
+  check('sube MP4 del módulo cerrado', (await admin('/api/admin/igualdad/materiales', { body: clip2 })).status === 200);
+  const manualUp = new FormData();
+  manualUp.append('module_key', 'm1');
+  manualUp.append('activity', 'lectura');
+  manualUp.append('kind', 'pdf');
+  manualUp.append('title', kitTitles[0]);
+  manualUp.append('file', new Blob([Buffer.from('%PDF-1.4\n%manual\n')], { type: 'application/pdf' }), 'Manual_Curso_40h_Igualdad_Salarial_Consultoria_Sanchez.pdf');
+  check('un PDF del kit adjunto al módulo no se publica al trabajador', (await admin('/api/admin/igualdad/materiales', { body: manualUp })).status === 200);
+  dash = await admin('/api/admin/igualdad/companies/' + companyId);
+  const luis = dash.json.workers.find(x => x.cedula === '0926687856');
+  const luisView = await pub('/api/igualdad/' + luis.token);
+  const luisM1 = luisView.json.modules[0];
+  const luisM2 = luisView.json.modules[1];
+  check('el módulo abierto muestra su MP4', luisView.status === 200 && luisM1.unlocked && luisM1.lectura.materials.some(f => f.kind === 'mp4' && f.title === 'Video del módulo 1' && f.href.includes('/archivos/')));
+  check('el módulo cerrado no muestra su video', luisM2.unlocked === false && luisM2.lectura.materials.length === 0 && luisM2.taller.materials.length === 0);
+  check('Luis no recibe el manual ni el kit', luisView.json.modules.every(m => ['lectura', 'taller', 'evaluacion'].every(act => (m[act].materials || []).every(f => !kitTitles.includes(f.title) && !String(f.href || '').includes('Manual_Curso') && !String(f.href || '').includes('Kit_SUT')))));
+  const luisFile = luisM1.lectura.materials.find(f => f.kind === 'mp4');
+  const luisGot = await pub(luisFile.href);
+  check('el trabajador descarga el MP4 desbloqueado', luisGot.status === 200 && luisGot.buf.includes(Buffer.from('fake-mp4-m1')));
+  st = await pub('/api/igualdad/' + pedro.token);
+  check('quien ya abrió el módulo 2 ve ese MP4', st.json.modules[1].unlocked && st.json.modules[1].lectura.materials.some(f => f.kind === 'mp4' && f.title === 'Video del módulo 2'));
 
   const courses = await admin('/api/admin/courses');
   const lessons = await admin('/api/admin/courses/' + courses.json[0].id + '/lessons');
@@ -382,6 +491,22 @@ async function main() {
   check('el lote deja un código verificable', ana && ana.certificado && ana.certificado.startsWith('CSLM-') && ana.fechaAprobacion === '2025-12-15');
   const anaView = await pub('/api/igualdad/' + ana.token);
   check('el certificado emitido en lote no depende del avance', anaView.json.certificate && anaView.json.certificate.code === ana.certificado && anaView.json.hours.total === 0 && anaView.json.certificate.periodo === 2025);
+  const zipLoteRes = await admin('/api/admin/igualdad/companies/' + companyId + '/documentos.zip');
+  const zipLote = await JSZip.loadAsync(zipLoteRes.buf);
+  const anaCertName = 'Certificados/Certificado_ANA_LOTE_1712345675.pdf';
+  const luisLoteName = 'Certificados/Certificado_LUIS_LOTE_0901234567.pdf';
+  const zipLoteNames = Object.keys(zipLote.files).filter(n => !zipLote.files[n].dir);
+  check('el kit incluye los certificados emitidos en lote', zipLoteNames.includes(anaCertName) && zipLoteNames.includes(luisLoteName) && zipLoteNames.includes('Certificados/Certificado_PEDRO_PRUEBA_1710034065.pdf'));
+  const leemeLote = await zipLote.file('Certificados/LEEME.txt').async('string');
+  check('el aviso del lote no incluye a quien ya tiene certificado', leemeLote.includes('0926687856') && !leemeLote.includes('1712345675') && !leemeLote.includes('0901234567'));
+  const anaEnKit = await zipLote.file(anaCertName).async('nodebuffer');
+  const anaPdf = await pub('/api/igualdad/' + ana.token + '/certificado.pdf');
+  const textoAnaKit = decodePdfText(anaEnKit);
+  const textoAna = decodePdfText(anaPdf.buf);
+  check('el certificado manual del kit coincide con el enlace', anaPdf.status === 200 && anaEnKit.slice(0, 4).toString() === '%PDF'
+    && textoAnaKit.slice(0, 700) === textoAna.slice(0, 700)
+    && textoAnaKit.includes(ana.certificado) && textoAnaKit.includes('Ana Lote') && !textoAnaKit.includes('Nota final'));
+  check('el lote no abre los módulos siguientes', anaView.json.modules[0].unlocked && !anaView.json.modules[1].unlocked && anaView.json.modules[1].lectura.materials.length === 0);
   const anaVer = await pub('/api/verificar/' + ana.certificado);
   check('verificar el lote', anaVer.json.valid === true && anaVer.json.trabajador === 'Ana Lote' && anaVer.json.cargo === 'Cajera' && anaVer.json.periodo === 2025 && anaVer.json.nota == null && anaVer.json.fechaEmision.includes('diciembre de 2025'));
   const fechas = await admin('/api/admin/igualdad/workers/' + pedro.id + '/certificado', { body: { fechaAprobacion: '2025-06-01', fechaEmision: '2025-06-01' } });
@@ -389,6 +514,47 @@ async function main() {
   check('admin cambia la fecha dentro de 2025', fechas.status === 200 && pedroVer.json.fechaAprobacion.includes('junio de 2025') && pedroVer.json.fechaEmision.includes('junio de 2025'), JSON.stringify(pedroVer.json));
   const malAnio = await admin('/api/admin/igualdad/workers/' + pedro.id + '/certificado', { body: { fechaAprobacion: '2026-06-01', fechaEmision: '2026-06-01' } });
   check('no acepta una fecha de otro año', malAnio.status === 400);
+
+  const luisOp = (await admin('/api/admin/igualdad/companies/' + companyId)).json.workers.find(w => w.cedula === '0926687856');
+  await pub('/api/igualdad/' + luisOp.token + '/lectura/m1', { body: {} });
+  await pub('/api/igualdad/' + luisOp.token + '/taller/m1', { body: { answer: taller } });
+  const malas = content.modules[0].questions.map(q => (q.answer + 1) % 4);
+  const buenas = content.modules[0].questions.map(q => q.answer);
+  let luisSt;
+  for (let i = 0; i < 3; i++) luisSt = await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: malas } });
+  const reprobada = luisSt.json.modules[0].evaluacion;
+  check('tres intentos dejan la evaluación reprobada', luisSt.status === 200 && reprobada.estado === 'Reprobado' && reprobada.comment === 'Reprobado — puede darle otra oportunidad' && reprobada.canRetry === false && reprobada.attempts === 3 && reprobada.intentosTexto === '3/3');
+  check('no hay un cuarto intento', (await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: buenas } })).status === 400);
+  let filaLuis = (await admin('/api/admin/igualdad/companies/' + companyId)).json.evaluaciones.find(r => r.cedula === '0926687856' && r.eval_key === 'm1');
+  check('la tabla muestra el reprobar y ofrece otra oportunidad', filaLuis.estado === 'Reprobado' && filaLuis.comment === 'Reprobado — puede darle otra oportunidad' && filaLuis.puedeOtra === true && filaLuis.intentos === '3/3');
+  const pronto = await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm2' } });
+  check('no da oportunidad si no está reprobada', pronto.status === 400);
+  const otra = await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm1' } });
+  check('da otra oportunidad', otra.status === 200 && otra.json.round === 2 && otra.json.fecha);
+  luisSt = await pub('/api/igualdad/' + luisOp.token);
+  const fresca = luisSt.json.modules[0].evaluacion;
+  check('la nueva oportunidad muestra las preguntas', fresca.canRetry === true && fresca.attempts === 0 && fresca.questions.length === 10 && fresca.intentosTexto === 'Oportunidad 2: 0/3' && fresca.estado === 'Pendiente' && !fresca.review);
+  luisSt = await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: malas } });
+  check('el intento nuevo no borra los anteriores', luisSt.json.modules[0].evaluacion.attempts === 1 && luisSt.json.modules[0].evaluacion.historial === 4 && luisSt.json.modules[0].evaluacion.intentosTexto === 'Oportunidad 2: 1/3' && luisSt.json.modules[0].evaluacion.passed === false);
+  luisSt = await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m1', { body: { answers: buenas } });
+  check('aprueba en la nueva oportunidad', luisSt.status === 200 && luisSt.json.modules[0].evaluacion.passed && luisSt.json.modules[0].evaluacion.estado === 'Aprobado' && luisSt.json.modules[0].evaluacion.comment === 'Aprobado' && luisSt.json.modules[0].evaluacion.score === 100 && luisSt.json.modules[1].unlocked);
+  filaLuis = (await admin('/api/admin/igualdad/companies/' + companyId)).json.evaluaciones.find(r => r.cedula === '0926687856' && r.eval_key === 'm1');
+  check('la fila aprobada ya no ofrece otra oportunidad', filaLuis.estado === 'Aprobado' && filaLuis.comment === 'Aprobado' && filaLuis.puedeOtra === false && filaLuis.intentos === 'Oportunidad 2: 2/3' && filaLuis.oportunidades.length === 1 && filaLuis.oportunidades[0].round === 2 && filaLuis.oportunidades[0].fecha);
+  const xlsOp = await admin('/api/admin/igualdad/companies/' + companyId + '/reporte.xlsx');
+  const wbOp = new ExcelJS.Workbook();
+  await wbOp.xlsx.load(xlsOp.buf);
+  const filasOp = [];
+  wbOp.getWorksheet('Evaluaciones').eachRow(r => filasOp.push([r.getCell(2).text, r.getCell(3).text, r.getCell(5).text, r.getCell(6).text, r.getCell(7).text]));
+  check('el Excel trae el comentario automático', filasOp.some(r => r[0] === '0926687856' && r[1].includes('Derechos') && r[2] === 'Oportunidad 2: 2/3' && r[3] === 'Aprobado' && r[4] === 'Aprobado'));
+  await pub('/api/igualdad/' + luisOp.token + '/lectura/m2', { body: {} });
+  await pub('/api/igualdad/' + luisOp.token + '/taller/m2', { body: { answer: taller } });
+  const malas2 = content.modules[1].questions.map(q => (q.answer + 1) % 4);
+  for (let i = 0; i < 3; i++) await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m2', { body: { answers: malas2 } });
+  check('puede dar una segunda oportunidad', (await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm2' } })).status === 200);
+  for (let i = 0; i < 3; i++) await pub('/api/igualdad/' + luisOp.token + '/evaluacion/m2', { body: { answers: malas2 } });
+  const tercera = await admin('/api/admin/igualdad/workers/' + luisOp.id + '/oportunidad', { body: { eval_key: 'm2' } });
+  luisSt = await pub('/api/igualdad/' + luisOp.token);
+  check('una oportunidad nueva vuelve a abrir la evaluación', tercera.status === 200 && tercera.json.round === 3 && luisSt.json.modules[1].evaluacion.canRetry === true && luisSt.json.modules[1].evaluacion.intentosTexto === 'Oportunidad 3: 0/3' && luisSt.json.modules[1].evaluacion.historial === 6);
 
   const cliOut = '/tmp/ig-cli-out-' + Date.now();
   const cliDb = cliOut + '.db';
